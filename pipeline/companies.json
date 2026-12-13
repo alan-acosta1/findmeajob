@@ -195,11 +195,6 @@
   "slug": "janestreet"
  },
  {
-  "company": "Hudson River Trading",
-  "ats": "greenhouse",
-  "slug": "hudsonrivertrading"
- },
- {
   "company": "Point72",
   "ats": "greenhouse",
   "slug": "point72"
@@ -215,19 +210,9 @@
   "slug": "palantir"
  },
  {
-  "company": "Plaid",
-  "ats": "lever",
-  "slug": "plaid"
- },
- {
   "company": "Spotify",
   "ats": "lever",
   "slug": "spotify"
- },
- {
-  "company": "Attentive",
-  "ats": "lever",
-  "slug": "attentive"
  },
  {
   "company": "Whoop",
@@ -308,11 +293,6 @@
   "company": "ElevenLabs",
   "ats": "ashby",
   "slug": "elevenlabs"
- },
- {
-  "company": "Mistral",
-  "ats": "ashby",
-  "slug": "mistral"
  },
  {
   "company": "Runway",

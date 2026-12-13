@@ -78,8 +78,12 @@
       .sort((a, b) => (b.date_posted || '').localeCompare(a.date_posted || '') || a.company.localeCompare(b.company));
   }
 
-  function renderJobs() {
-    const jobs = filteredJobs();
+  const PAGE = 150;
+  let limit = PAGE;
+  function renderJobs(keepLimit) {
+    if (!keepLimit) limit = PAGE;
+    const all = filteredJobs();
+    const jobs = all.slice(0, limit);
     const hidden = new Set(db.hidden);
     let html = '', lastGroup = null;
     for (const j of jobs) {
@@ -101,7 +105,10 @@
         </td></tr>`;
     }
     $('#jobsBody').innerHTML = html;
-    $('#jobsEmpty').hidden = jobs.length > 0;
+    $('#jobsEmpty').hidden = all.length > 0;
+    $('#matchCount').textContent = all.length ? `${all.length.toLocaleString()} matching` : '';
+    $('#more').hidden = all.length <= limit;
+    $('#more').textContent = `Show more (${(all.length - limit).toLocaleString()} left)`;
   }
 
   /* ---------- applied view ---------- */
@@ -146,7 +153,7 @@
     const hidden = new Set(db.hidden);
     $('#jobsCount').textContent = feed.jobs.filter((j) => !applied.has(j.id) && !hidden.has(j.id)).length;
     $('#appliedCount').textContent = db.applications.length;
-    renderJobs(); renderSummary(); renderApplied();
+    renderJobs(true); renderSummary(); renderApplied();
   }
 
   /* ---------- dialog ---------- */
@@ -200,7 +207,9 @@
     $('#view-jobs').hidden = ui.view !== 'jobs';
     $('#view-applied').hidden = ui.view !== 'applied';
   });
-  $('#q').oninput = (e) => { ui.q = e.target.value; renderJobs(); };
+  let qTimer;
+  $('#q').oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { ui.q = e.target.value; renderJobs(); }, 150); };
+  $('#more').onclick = () => { limit += PAGE * 2; renderJobs(true); };
   $('#aq').oninput = (e) => { ui.aq = e.target.value; renderApplied(); };
   $('#age').onchange = (e) => { ui.age = +e.target.value; renderJobs(); };
   $('#showHidden').onchange = (e) => { ui.showHidden = e.target.checked; renderJobs(); };

@@ -127,3 +127,5 @@ dialog .muted { margin: 0 0 14px; }
   .notes { max-width: none; }
 }
 [hidden] { display: none !important; }
+.more { text-align: center; padding: 12px; }
+.more:has(#more[hidden]) { display: none; }

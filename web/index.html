@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>findmeajob</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232f5bea%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2216%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22 font-weight=%22700%22%3Ej%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">findmeajob</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="jobs" role="tab">Jobs <span class="count" id="jobsCount">0</span></button>
+    <button class="tab" data-view="applied" role="tab">Applied <span class="count" id="appliedCount">0</span></button>
+  </nav>
+  <div class="updated" id="updated"></div>
+</header>
+
+<main>
+  <!-- JOBS VIEW -->
+  <section id="view-jobs" class="view">
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search company, title, location…" autocomplete="off">
+      <div class="seg" id="typeSeg">
+        <button data-type="all" class="on">All</button>
+        <button data-type="internship">Internship</button>
+        <button data-type="fulltime">Full time</button>
+      </div>
+      <div class="chips" id="roleChips">
+        <label><input type="checkbox" value="swe" checked> SWE</label>
+        <label><input type="checkbox" value="ai_ml" checked> AI / ML</label>
+        <label><input type="checkbox" value="data"> Data</label>
+        <label><input type="checkbox" value="other"> Other</label>
+      </div>
+      <select id="age" title="Posted within">
+        <option value="0">Any date</option>
+        <option value="1">Last 24 hours</option>
+        <option value="3">Last 3 days</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+      <label class="toggle"><input type="checkbox" id="showHidden"> Show hidden</label>
+    </div>
+    <div class="notice" id="feedNotice" hidden></div>
+    <div class="tablewrap">
+      <table class="jobs">
+        <thead><tr>
+          <th>Posted</th><th>Company</th><th>Role</th><th>Type</th><th>Location</th><th class="right">Actions</th>
+        </tr></thead>
+        <tbody id="jobsBody"></tbody>
+      </table>
+      <div class="empty" id="jobsEmpty" hidden>No jobs match these filters.</div>
+    </div>
+  </section>
+
+  <!-- APPLIED VIEW -->
+  <section id="view-applied" class="view" hidden>
+    <div class="summary" id="summary"></div>
+    <div class="toolbar">
+      <input type="search" id="aq" placeholder="Search applications…" autocomplete="off">
+      <select id="statusFilter"><option value="">All statuses</option></select>
+      <span class="spacer"></span>
+      <button class="btn" id="addManual">+ Add application</button>
+      <button class="btn ghost" id="exportCsv">Export CSV</button>
+      <button class="btn ghost" id="backup">Backup</button>
+      <label class="btn ghost">Restore<input type="file" id="restore" accept="application/json" hidden></label>
+    </div>
+    <div class="tablewrap">
+      <table class="applied">
+        <thead><tr>
+          <th>Company / Role</th><th>Type</th><th>Applied</th><th>Status</th><th>Next step</th><th>Notes</th><th class="right"></th>
+        </tr></thead>
+        <tbody id="appliedBody"></tbody>
+      </table>
+      <div class="empty" id="appliedEmpty" hidden>Nothing here yet. Mark a job as applied from the Jobs tab and it shows up here.</div>
+    </div>
+  </section>
+</main>
+
+<!-- Mark applied / edit dialog -->
+<dialog id="appDialog">
+  <form method="dialog" id="appForm">
+    <h2 id="dlgTitle">Did you apply?</h2>
+    <p class="muted" id="dlgSub"></p>
+    <div class="grid">
+      <label>Company<input name="company" required></label>
+      <label>Role<input name="title" required></label>
+      <label>Type
+        <select name="job_type"><option value="internship">Internship</option><option value="fulltime">Full time</option></select>
+      </label>
+      <label>Location<input name="location"></label>
+      <label class="full">Posting link<input name="url" type="url" placeholder="https://"></label>
+      <label>Date applied<input name="applied_date" type="date" required></label>
+      <label>Status<select name="status"></select></label>
+      <label>Next step<input name="next_step" placeholder="e.g. OA due, recruiter call"></label>
+      <label>Next step date<input name="next_date" type="date"></label>
+      <label>Contact / referral<input name="contact" placeholder="Name, email, LinkedIn"></label>
+      <label>Resume version<input name="resume" placeholder="e.g. SWE v3"></label>
+      <label class="full">Notes<textarea name="notes" rows="3"></textarea></label>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn ghost" id="dlgCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="dlgSave" value="save">Yes, I applied</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

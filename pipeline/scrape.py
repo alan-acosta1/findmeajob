@@ -122,20 +122,21 @@ RE_SENIOR = re.compile(
 
 RE_AI = re.compile(
     r"\b(ai|a\.i\.|ml|machine learning|deep learning|llm|genai|generative|nlp|computer vision|"
-    r"perception|applied scientist|artificial intelligence|robotics|autonomy|"
+    r"perception|applied scientist|research engineer|artificial intelligence|robotics|autonomy|"
     r"reinforcement learning|inference|foundation model\w*|neural)\b", re.I)
 RE_DATA = re.compile(r"\b(data (scien\w*|engineer\w*|analy\w*|platform)|analytics|business intelligence)\b", re.I)
 RE_SWE = re.compile(
     r"\b(software|swe|sde|developer|full[- ]?stack|front[- ]?end|back[- ]?end|web|mobile|ios|android|"
-    r"platform|infrastructure|devops|site reliability|sre|cloud|systems|security engineer|"
-    r"programmer|application|engineer(ing)? intern|forward deployed|embedded software|firmware|"
+    r"platform|infrastructure|devops|site reliability|sre|cloud|systems software|security engineer|"
+    r"programmer|applications? (engineer|developer)|forward deployed|embedded|firmware|cyber\w*|linux|"
     r"compiler|distributed|quantitative developer|tools)\b", re.I)
 RE_NOT_TECH = re.compile(
     r"\b(sales|marketing|recruit\w*|account (executive|manager)|legal|finance|accounting|hr|"
     r"human resources|mechanical|electrical(?! .*software)|civil|chemical|manufacturing|"
     r"supply chain|nurse|clinical|designer|product manager|program manager|trader|trading|"
     r"editor|writer|journalis\w*|chemist\w*|biochem\w*|biolog\w*|technician|collector|"
-    r"physician|pharmac\w*|attorney|paralegal|operations specialist)\b", re.I)
+    r"physician|pharmac\w*|attorney|paralegal|operations specialist|optical|radar|rf|"
+    r"mechanical|hardware|propulsion|structures|avionics)\b", re.I)
 
 
 def role_category(title: str, hint: str | None = None) -> str | None:

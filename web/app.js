@@ -539,11 +539,20 @@
       <p class="muted small">${r ? `AI rating ${r.score}: ${esc(r.verdict)}` : 'Not rated yet. Tailoring works better after a rating, since it uses the rating\'s tips.'}</p></div>
       <div class="tbtns">${url ? `<a class="btn ghost small" href="${esc(url)}" target="_blank" rel="noopener">Posting ↗</a>` : ''}
         <button class="btn small" id="tCopy" title="Free: copies a prompt with your resume, this job and the rating's tips, then opens claude.ai">Copy for Claude</button>
-        ${M.aiReady() ? `<button class="btn small${t && !stale ? '' : ' primary'}" id="tRun">${running ? 'Tailoring… (click to cancel)' : t ? (stale ? 'Tailor your new resume' : 'Re-tailor') : 'Tailor with AI'}</button>` : ''}
       </div></div>`;
     if (r?.tips?.length) html += `<details class="ttips"><summary>The rating's tips this uses</summary><ul class="tips">${r.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
     if (!M.aiReady()) html += `<p class="muted small">To tailor here, set up free local AI with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="tSettings">Resume settings</button>. Or use <b>Copy for Claude</b> for free.</p>`;
     html += `<p class="muted small guard">The AI may only reword, reorder and emphasize what your resume already says. It must not add skills, jobs or numbers. Check every change before you use it. Your saved resume stays the same unless you click <b>Make this my main resume</b>.</p>`;
+    const runLabel = t ? (stale ? 'Tailor your new resume' : 'Re-tailor from scratch') : 'Tailor with AI';
+    html += `<div class="steer">
+      <label for="tIns"><b>Instructions for the AI</b> <span class="muted small">optional, saved for this job</span></label>
+      <textarea id="tIns" rows="3" placeholder="e.g. Emphasize the robotics capstone and computer vision. Keep bullets short. Don't change Education.">${esc(M.tailorNote(j.id))}</textarea>
+      ${M.aiReady() ? `<div class="steerbtns">
+        ${t ? `<button class="btn small${stale ? '' : ' primary'}" id="tRefine" ${running && tailorRun.refine === false ? 'disabled' : ''}>${running && tailorRun.refine ? 'Refining… (click to cancel)' : 'Refine this version'}</button>` : ''}
+        <button class="btn small${t && !stale ? '' : ' primary'}" id="tRun" ${running && tailorRun.refine ? 'disabled' : ''}>${running && !tailorRun.refine ? 'Tailoring… (click to cancel)' : runLabel}</button>
+        <span class="muted small">${t ? '<b>Refine</b> edits the current result below (your accepted changes and edits) using your instructions. <b>Re-tailor</b> starts over from your saved resume.' : 'Your instructions go to the AI with the job and the rating\'s tips.'}</span>
+      </div>` : ''}
+    </div>`;
     const err = !running && tailorErr[j.id];
     if (err) html += `<div class="terr"><b>Tailoring didn't work.</b> ${esc(err.message)}
       ${err.raw ? `<details><summary>Show what the AI sent back</summary><pre>${esc(err.raw.slice(0, 20000))}</pre></details>` : ''}</div>`;
@@ -556,6 +565,8 @@
     const result = t.edited ?? M.applyChanges(base, t.changes);
     const nOk = t.changes.filter((c) => c.ok).length;
     html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ' · <b>made from your previous resume</b>' : ''}</span>
+      ${t.refined ? ' <span class="chip">refined</span>' : ''}${t.prev ? ' <button type="button" class="linkbtn" id="tUndoRefine">Undo this refine</button>' : ''}
+      ${t.instructions ? `<p class="muted small">Your instructions: ${esc(t.instructions)}</p>` : ''}
       ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}</div>
       <h3>Changes <span class="muted small">${nOk} of ${t.changes.length} accepted</span></h3>
       <ol class="changes">${t.changes.map((c, i) => `<li class="${c.ok ? '' : 'off'}">
@@ -585,12 +596,18 @@
     const on = (id, f) => { const el = $('#' + id); if (el) el.onclick = f; };
     on('tSettings', () => { openResume(); $('#aiBox').open = true; });
     on('tCopy', async () => {
-      await copyText(M.tailorCopyPrompt(j, j.gone ? '' : await M.description(j)));
+      const res = $('#tResult');
+      await copyText(M.tailorCopyPrompt(j, j.gone ? '' : await M.description(j), { instructions: $('#tIns').value, text: res ? res.value : '' }));
       toast('Prompt copied. Paste it into the claude.ai tab.');
       window.open('https://claude.ai/new', '_blank', 'noopener');
     });
-    on('tRun', () => runTailor(j));
+    let noteTimer;
+    $('#tIns').oninput = (e) => { clearTimeout(noteTimer); noteTimer = setTimeout(() => M.saveTailorNote(j.id, e.target.value), 300); };
+    const saveNote = () => { clearTimeout(noteTimer); M.saveTailorNote(j.id, $('#tIns').value); };
+    on('tRun', () => { saveNote(); runTailor(j, false); });
+    on('tRefine', () => { saveNote(); runTailor(j, true); });
     if (!t) return;
+    on('tUndoRefine', () => { M.saveTailored(j.id, t.prev); renderTailorMain(); toast('Went back to the version before this refine', () => { M.saveTailored(j.id, t); renderTailorMain(); }); });
     $$('#tMain .changes input').forEach((c) => c.onchange = () => {
       const edited = t.edited;
       t.changes[+c.dataset.i].ok = c.checked; delete t.edited; M.saveTailored(j.id, t); renderTailorMain();
@@ -627,22 +644,28 @@
   $('#pdfClose').onclick = () => pdlg.close();
   $('#resumePdf').onclick = () => { const t = $('#resumeText').value.trim(); if (t) openPdf(t); else toast('Add your resume text first.'); };
 
-  async function runTailor(j) {
+  async function runTailor(j, refine) {
     if (tailorRun) { if (tailorRun.id === j.id) tailorRun.ctl.abort(); else toast('Another job is being tailored. Wait for it to finish.'); return; }
-    const run = tailorRun = { id: j.id, ctl: new AbortController() };
+    const prevT = refine ? M.tailored(j.id) : null;
+    const text = refine ? $('#tResult')?.value : '';
+    if (refine && (!prevT || !text)) return;
+    const run = tailorRun = { id: j.id, ctl: new AbortController(), refine: !!refine };
     const started = Date.now();
     let n = 0;
     const tick = (k) => {
       if (k) n = k;
-      const b = $('#tRun');
-      if (b && tailorId === j.id) b.textContent = `Tailoring… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (click to cancel)`;
+      const b = $(refine ? '#tRefine' : '#tRun');
+      if (b && tailorId === j.id) b.textContent = `${refine ? 'Refining' : 'Tailoring'}… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (click to cancel)`;
     };
     delete tailorErr[j.id];
     renderTailorMain(); tick();
     const timer = setInterval(tick, 1000);
     try {
-      const t = await M.tailor(j, j.gone ? '' : await M.description(j), { signal: run.ctl.signal, onProgress: tick });
-      toast(`Tailored for ${j.company}: ${t.changes.length} change${t.changes.length === 1 ? '' : 's'} to review`);
+      const t = await M.tailor(j, j.gone ? '' : await M.description(j), {
+        signal: run.ctl.signal, onProgress: tick, instructions: M.tailorNote(j.id),
+        ...(refine ? { text, prev: { ...prevT, prev: undefined } } : {}),
+      });
+      toast(`${refine ? 'Refined' : 'Tailored'} for ${j.company}: ${t.changes.length} change${t.changes.length === 1 ? '' : 's'} to review`);
     } catch (err) {
       if (err.message !== 'Canceled.') tailorErr[j.id] = { message: err.message, raw: err.raw || '' };
       toast(err.message);

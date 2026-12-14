@@ -277,7 +277,7 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
             return j, None, e
 
     got = empty = failed = 0
-    hosts = {}
+    hosts, errors = {}, {}
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         for j, text, err in ex.map(work, todo):
             jid = j["id"]
@@ -294,6 +294,8 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
                 state[jid] = {"miss": prev + 1}
                 empty += err is None
                 failed += err is not None
+                if err is not None and host not in errors:
+                    errors[host] = f"{type(err).__name__}: {str(err)[:120]}"
 
     for k in [k for k in state if k not in live]:
         del state[k]
@@ -314,3 +316,5 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
     top = ", ".join(f"{h} {n}" for h, n in sorted(hosts.items(), key=lambda x: -x[1])[:8])
     log(f"[ok] descriptions: {got} new ({top}), {empty} without one, {failed} failed; "
         f"{len(texts)} stored of {len(merged)} jobs")
+    for h, e in sorted(errors.items())[:40]:
+        log(f"     [miss] {h}: {e}")

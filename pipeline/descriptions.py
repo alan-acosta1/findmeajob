@@ -23,6 +23,8 @@ import os
 import re
 import sys
 import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -276,26 +278,62 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
         except Exception as e:
             return j, None, e
 
-    got = empty = failed = 0
+    got = empty = failed = limited = 0
     hosts, errors = {}, {}
+
+    def record(j, text, err):
+        nonlocal got, empty, failed, limited
+        jid = j["id"]
+        host = urllib.parse.urlparse(j["url"]).netloc
+        if isinstance(err, urllib.error.HTTPError) and err.code == 429:
+            limited += 1  # rate limited: leave it for a later run
+            return
+        if text and len(text) > 200:
+            text = text[:MAX_CHARS]
+            texts[jid] = text
+            req, pref = split_skills(text, matchers)
+            state[jid] = {"s": req, "p": pref}
+            got += 1
+            hosts[host] = hosts.get(host, 0) + 1
+        else:
+            prev = state.get(jid, {}).get("miss", 0)
+            state[jid] = {"miss": prev + 1}
+            empty += err is None
+            failed += err is not None
+            if err is not None and host not in errors:
+                errors[host] = f"{type(err).__name__}: {str(err)[:120]}"
+
+    # Workday asks clients to slow down (HTTP 429): read its postings one at a time with a pause,
+    # back off when told to, and stop for this run after repeated 429s. Everything else runs in parallel.
+    slow = [j for j in todo if "myworkdayjobs.com" in j["url"]]
+    fast = [j for j in todo if "myworkdayjobs.com" not in j["url"]]
+    lock = threading.Lock()
+
+    def slow_lane():
+        strikes = 0
+        for j in slow:
+            r = work(j)
+            err = r[2]
+            if isinstance(err, urllib.error.HTTPError) and err.code == 429:
+                strikes += 1
+                with lock:
+                    record(*r)
+                if strikes >= 4:
+                    break
+                time.sleep(min(120, int(err.headers.get("Retry-After") or 0) or 20 * strikes))
+                continue
+            strikes = 0
+            with lock:
+                record(*r)
+            time.sleep(1.5)
+
+    t = threading.Thread(target=slow_lane, daemon=True)
+    t.start()
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        for j, text, err in ex.map(work, todo):
-            jid = j["id"]
-            host = urllib.parse.urlparse(j["url"]).netloc
-            if text and len(text) > 200:
-                text = text[:MAX_CHARS]
-                texts[jid] = text
-                req, pref = split_skills(text, matchers)
-                state[jid] = {"s": req, "p": pref}
-                got += 1
-                hosts[host] = hosts.get(host, 0) + 1
-            else:
-                prev = state.get(jid, {}).get("miss", 0)
-                state[jid] = {"miss": prev + 1}
-                empty += err is None
-                failed += err is not None
-                if err is not None and host not in errors:
-                    errors[host] = f"{type(err).__name__}: {str(err)[:120]}"
+        for r in ex.map(work, fast):
+            with lock:
+                record(*r)
+    t.join(timeout=12 * 60)
 
     for k in [k for k in state if k not in live]:
         del state[k]
@@ -314,7 +352,7 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
     with open(state_path, "w") as f:
         f.write("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v)}" for k, v in sorted(state.items())) + "\n}\n")
     top = ", ".join(f"{h} {n}" for h, n in sorted(hosts.items(), key=lambda x: -x[1])[:8])
-    log(f"[ok] descriptions: {got} new ({top}), {empty} without one, {failed} failed; "
+    log(f"[ok] descriptions: {got} new ({top}), {empty} without one, {failed} failed, {limited} rate limited; "
         f"{len(texts)} stored of {len(merged)} jobs")
     for h, e in sorted(errors.items())[:40]:
         log(f"     [miss] {h}: {e}")

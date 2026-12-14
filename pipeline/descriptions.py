@@ -251,26 +251,39 @@ def save_store(desc_dir: str, texts: dict):
             f.write("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v, ensure_ascii=False)}" for k, v in sorted(d.items())) + "\n}\n")
 
 
-def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: int, workers: int = 16):
-    """Adds skills to merged jobs, fetching up to max_fetch new descriptions."""
-    matchers = load_vocab(vocab_path)
-    state = {}
+def load_state(state_path: str) -> dict:
     if os.path.exists(state_path):
         with open(state_path) as f:
-            state = json.load(f)
+            return json.load(f)
+    return {}
+
+
+def save_state(state_path: str, state: dict):
+    with open(state_path, "w") as f:
+        f.write("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v)}" for k, v in sorted(state.items())) + "\n}\n")
+
+
+def needs(state: dict, texts: dict, jid: str) -> bool:
+    st = state.get(jid)
+    if st is None:
+        return True
+    if "miss" in st:
+        return st["miss"] < MAX_TRIES
+    return jid not in texts
+
+
+def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: int, workers: int = 16,
+        skip_hosts=()):
+    """Adds skills to merged jobs, fetching up to max_fetch new descriptions.
+    Postings on skip_hosts are left to pipeline/mac/ (Workday refuses GitHub's servers)."""
+    matchers = load_vocab(vocab_path)
+    state = load_state(state_path)
     texts = load_store(desc_dir)
     live = {j["id"] for j in merged}
 
-    def need(jid):
-        st = state.get(jid)
-        if st is None:
-            return True
-        if "miss" in st:
-            return st["miss"] < MAX_TRIES
-        return jid not in texts
-
     # merged is newest first, so the backlog fills the newest postings first
-    todo = [j for j in merged if j.get("url", "").startswith("http") and need(j["id"])][:max_fetch]
+    todo = [j for j in merged if j.get("url", "").startswith("http") and needs(state, texts, j["id"])
+            and not any(h in j["url"] for h in skip_hosts)][:max_fetch]
 
     def work(j):
         try:
@@ -349,10 +362,96 @@ def run(merged, *, desc_dir: str, state_path: str, vocab_path: str, max_fetch: i
             j["has_desc"] = True
 
     save_store(desc_dir, texts)
-    with open(state_path, "w") as f:
-        f.write("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v)}" for k, v in sorted(state.items())) + "\n}\n")
+    save_state(state_path, state)
     top = ", ".join(f"{h} {n}" for h, n in sorted(hosts.items(), key=lambda x: -x[1])[:8])
     log(f"[ok] descriptions: {got} new ({top}), {empty} without one, {failed} failed, {limited} rate limited; "
         f"{len(texts)} stored of {len(merged)} jobs")
     for h, e in sorted(errors.items())[:40]:
         log(f"     [miss] {h}: {e}")
+
+
+# ------------------------------------------------------------ local runs
+# Used by pipeline/mac/sync.sh on a home computer, for sites that refuse GitHub's servers.
+#   collect: read missing descriptions one at a time, politely, into a results file
+#   apply:   merge a results file into the latest state and description files (after a git pull)
+# The GitHub Action then copies the new skills onto the jobs at its next refresh.
+
+def collect(args):
+    root = args.root
+    with open(os.path.join(root, "web/data/jobs.json")) as f:
+        jobs = json.load(f)["jobs"]
+    state = load_state(os.path.join(root, "pipeline/state/descriptions.json"))
+    texts = load_store(os.path.join(root, "web/data/desc"))
+    matchers = load_vocab(os.path.join(root, "web/data/skills.json"))
+    hosts = [h for h in args.hosts.split(",") if h]
+    todo = [j for j in jobs if any(h in j.get("url", "") for h in hosts) and needs(state, texts, j["id"])][:args.max]
+    log(f"[local] {len(todo)} postings to read (delay {args.delay}s)")
+    results, strikes, got = {}, 0, 0
+    for i, j in enumerate(todo):
+        try:
+            text = describe(j["url"])
+            strikes = 0
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                strikes += 1
+                log(f"[local] asked to slow down (429), strike {strikes}")
+                if strikes >= 3:
+                    log("[local] stopping for tonight")
+                    break
+                time.sleep(min(300, int(e.headers.get("Retry-After") or 0) or 60 * strikes))
+                continue
+            text = None
+        except Exception:
+            text = None
+        if text and len(text) > 200:
+            text = text[:MAX_CHARS]
+            req, pref = split_skills(text, matchers)
+            results[j["id"]] = {"state": {"s": req, "p": pref}, "text": text}
+            got += 1
+        else:
+            results[j["id"]] = {"state": {"miss": state.get(j["id"], {}).get("miss", 0) + 1}}
+        if (i + 1) % 50 == 0:
+            log(f"[local] {i + 1}/{len(todo)} read, {got} with a description")
+        time.sleep(args.delay)
+    with open(args.results, "w") as f:
+        json.dump(results, f)
+    log(f"[local] done: {got} descriptions, {len(results) - got} without one")
+
+
+def apply(args):
+    root = args.root
+    with open(args.results) as f:
+        results = json.load(f)
+    with open(os.path.join(root, "web/data/jobs.json")) as f:
+        live = {j["id"] for j in json.load(f)["jobs"]}
+    sp = os.path.join(root, "pipeline/state/descriptions.json")
+    dd = os.path.join(root, "web/data/desc")
+    state, texts = load_state(sp), load_store(dd)
+    n = 0
+    for jid, r in results.items():
+        if jid not in live or ("s" in state.get(jid, {}) and jid in texts):
+            continue  # gone from the feed, or already filled in elsewhere
+        state[jid] = r["state"]
+        if "text" in r:
+            texts[jid] = r["text"]
+            n += 1
+    save_store(dd, texts)
+    save_state(sp, state)
+    print(n)
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("collect", help="read missing descriptions into a results file")
+    c.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    c.add_argument("--hosts", default="myworkdayjobs.com,go.vansh.nyc")
+    c.add_argument("--max", type=int, default=800)
+    c.add_argument("--delay", type=float, default=3.0, help="seconds between requests")
+    c.add_argument("--results", required=True)
+    a = sub.add_parser("apply", help="merge a results file into the repo; prints how many descriptions were added")
+    a.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    a.add_argument("--results", required=True)
+    args = ap.parse_args()
+    (collect if args.cmd == "collect" else apply)(args)

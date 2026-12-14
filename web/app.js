@@ -391,7 +391,7 @@
       ${k.matched.length ? `<div class="small">You have: ${skillChips(k.matched, 'yes')}</div>` : ''}
       ${k.partial.length ? `<div class="small">Related: ${skillChips(k.partial.map(([s, v]) => `${s} (you know ${v})`), 'part')}</div>` : ''}
       ${k.missing.length ? `<div class="small">${k.basis === 'posting' ? 'Required, not on your resume' : 'Often asked for'}: ${skillChips(k.missing, 'no')}</div>` : ''}
-      ${k.missingPref.length ? `<div class="small">Nice to have: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
+      ${k.missingPref.length ? `<div class="small">Nice to have or common for this role: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
     if (r) {
       $('#mAI').innerHTML = `<div class="mhead"><span class="big m-${band(r.score)}">${r.score}</span>
         <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}</span><br>${esc(r.verdict)}</span></div>
@@ -417,7 +417,7 @@
     $('#mOpen').hidden = !url; if (url) $('#mOpen').href = url;
     $('#mDesc').value = ''; matchDesc = '';
     $('#mDescLabel').textContent = job.has_desc ? 'Job description (loading…)' : 'Job description (not available for this posting; paste it for a sharper AI rating)';
-    $('#mRate').disabled = false; $('#mRate').textContent = 'Rate with AI';
+    $('#mRate').textContent = 'Rate with AI';
     renderMatch();
     mdlg.showModal();
     if (job.has_desc) {
@@ -430,6 +430,7 @@
     }
   }
   $('#mClose').onclick = () => mdlg.close();
+  mdlg.addEventListener('close', () => rating?.abort());
   $('#mCopy').onclick = async () => {
     const text = M.copyPrompt(matchJob, $('#mDesc').value.trim());
     try { await navigator.clipboard.writeText(text); }
@@ -437,15 +438,23 @@
     toast('Prompt copied. Paste it into the claude.ai tab.');
     window.open('https://claude.ai/new', '_blank', 'noopener');
   };
+  let rating = null;  // AbortController while a rating runs
   $('#mRate').onclick = async () => {
     const b = $('#mRate');
-    b.disabled = true; b.textContent = 'Rating…';
+    if (rating) { rating.abort(); return; }     // the button doubles as Cancel
+    rating = new AbortController();
+    const started = Date.now();
+    const tick = (n) => { b.textContent = `Rating… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} words` : ''} (cancel)`; };
+    tick(0);
+    const timer = setInterval(() => tick(), 1000);
     try {
-      await M.rate(matchJob, $('#mDesc').value.trim());
+      await M.rate(matchJob, $('#mDesc').value.trim(), { signal: rating.signal, onProgress: tick });
       renderMatch(); renderJobs(true);
     } catch (err) {
       toast(err.message);
-      b.disabled = false; b.textContent = 'Rate with AI';
+    } finally {
+      clearInterval(timer); rating = null;
+      b.textContent = 'Rate with AI';
     }
   };
 

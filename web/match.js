@@ -106,7 +106,11 @@ window.FMJMatch = (() => {
           else (mult === 1 ? missing : missingPref).push(s);
         }
       }
-      const fit = total ? got / total : 0;
+      // A posting that names only one or two skills can't prove a perfect fit: count at least
+      // 6 skills' worth, filling the gap with skills typical for this kind of role.
+      const typical = [...new Set(ar.flatMap((a) => areas[a].skills))].filter((s) => !req.includes(s) && !pref.includes(s));
+      const fit = got / Math.max(total, 6);
+      if (total < 6) missingPref.push(...typical.filter((s) => !have.has(s)).slice(0, 4));
       res = { score: Math.round(100 * (0.75 * Math.pow(fit, 0.75) + 0.25 * areaFit)), basis: 'posting', matched, partial, missing, missingPref };
     } else {
       const typical = [...new Set(ar.flatMap((a) => areas[a].skills))];
@@ -217,26 +221,61 @@ window.FMJMatch = (() => {
   }
 
   const ollamaHelp = () => `Couldn't reach Ollama at ${ai.ollamaUrl}. Make sure it's running and allows this site (see "How to set up Ollama" in Resume settings).`;
-  async function callOllama(job, desc) {
-    let r;
+  const OLLAMA_TIMEOUT = 180000;  // ms
+  const OLLAMA_DESC_CHARS = 3000;  // small local models slow down a lot on long prompts
+  async function callOllama(job, desc, { signal, onProgress } = {}) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort('timeout'), OLLAMA_TIMEOUT);
+    signal?.addEventListener('abort', () => ctl.abort('cancel'));
+    const send = (think) => fetch(`${ai.ollamaUrl}/api/chat`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: ai.ollamaModel, stream: true, format: SCHEMA,
+        ...(think === false ? { think: false } : {}),   // thinking models (qwen3, qwen3.5) are much slower with it on
+        options: { temperature: 0, num_ctx: 6144, num_predict: 600 },
+        messages: [{ role: 'system', content: SYSTEM },
+          { role: 'user', content: `${userPrompt(job, desc ? desc.slice(0, OLLAMA_DESC_CHARS) : '')}\n\nAnswer only with JSON.` }],
+      }),
+    });
     try {
-      r = await fetch(`${ai.ollamaUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: ai.ollamaModel, stream: false, format: SCHEMA,
-          options: { temperature: 0, num_ctx: 8192 },
-          messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${userPrompt(job, desc)}\n\nAnswer only with JSON.` }],
-        }),
-      });
-    } catch { throw new Error(ollamaHelp()); }
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      if (r.status === 404 || /not found/i.test(body.error || '')) throw new Error(`Ollama doesn't have the model "${ai.ollamaModel}". Run: ollama pull ${ai.ollamaModel}`);
-      if (r.status === 403) throw new Error(ollamaHelp());
-      throw new Error(body.error || `Ollama error ${r.status}`);
-    }
-    return { text: body.message?.content || '', by: `Ollama ${ai.ollamaModel}`, tokens: (body.prompt_eval_count || 0) + (body.eval_count || 0), cost: 0 };
+      let r;
+      try { r = await send(false); } catch (e) { if (ctl.signal.aborted) throw e; throw new Error(ollamaHelp()); }
+      if (!r.ok) {
+        let body = await r.json().catch(() => ({}));
+        if (/think/i.test(body.error || '')) { r = await send(null); body = r.ok ? null : await r.json().catch(() => ({})); }
+        if (body) {
+          if (r.status === 404 || /not found/i.test(body.error || '')) throw new Error(`Ollama doesn't have the model "${ai.ollamaModel}". Run: ollama pull ${ai.ollamaModel}`);
+          if (r.status === 403) throw new Error(ollamaHelp());
+          throw new Error(body.error || `Ollama error ${r.status}`);
+        }
+      }
+      // Stream so the page can show progress; collect the answer text.
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = '', text = '', n = 0, last = {};
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line) continue;
+          const m = JSON.parse(line);
+          if (m.error) throw new Error(m.error);
+          text += m.message?.content || '';
+          n++; last = m;
+          onProgress?.(n);
+        }
+      }
+      return { text, by: `Ollama ${ai.ollamaModel}`, tokens: (last.prompt_eval_count || 0) + (last.eval_count || 0), cost: 0 };
+    } catch (e) {
+      if (ctl.signal.aborted) {
+        throw new Error(ctl.signal.reason === 'cancel' ? 'Rating canceled.'
+          : `Ollama took longer than ${OLLAMA_TIMEOUT / 60000} minutes. Try a smaller model (e.g. qwen3.5:4b) or close other apps.`);
+      }
+      throw e;
+    } finally { clearTimeout(timer); }
   }
 
   /** Checks that Ollama answers from this page and has the chosen model. Returns a message. */
@@ -252,11 +291,11 @@ window.FMJMatch = (() => {
     return `Connected. Ollama is running ${ai.ollamaModel}.`;
   }
 
-  async function rate(job, desc) {
+  async function rate(job, desc, opts = {}) {
     if (ai.ratings[job.id]) return ai.ratings[job.id];          // never rate the same job twice
     if (!resume) throw new Error('Add your resume first.');
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
-    const got = ai.provider === 'ollama' ? await callOllama(job, desc) : await callClaude(job, desc);
+    const got = ai.provider === 'ollama' ? await callOllama(job, desc, opts) : await callClaude(job, desc);
     let out;
     try { out = JSON.parse(got.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Got an unreadable answer. Try again.'); }
     const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map(String);

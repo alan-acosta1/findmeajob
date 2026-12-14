@@ -224,3 +224,9 @@ tr.current td { background: var(--soft) !important; }
 .changes .why { margin-top: 4px; }
 #tResult { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.45; }
 @media (max-width: 900px) { .tailor { grid-template-columns: minmax(0, 1fr); } .tmain { padding: 14px; } .tlist { position: static; max-height: 260px; } .thead { flex-direction: column; } }
+.terr { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: 10px; color: var(--ink); }
+.terr pre, pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; }
+.unplaced { margin-top: 12px; }
+.unplaced summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.unplaced .changes { margin-top: 8px; }
+.changes .before.nostrike { text-decoration: none; color: var(--muted); }

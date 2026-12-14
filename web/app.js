@@ -505,6 +505,7 @@
       .sort((a, b) => (!!M.tailored(b.id) - !!M.tailored(a.id)) || ((anyRating(b.id)?.score ?? -1) - (anyRating(a.id)?.score ?? -1)));
   }
   let tailorId = null, tailorRun = null, tq = '';
+  const tailorErr = {};  // jobId -> { message, raw } from the last failed try, shown in the page
   const tailorJob = () => tailorJobs().find((j) => j.id === tailorId) || null;
   function openTailor(job) {
     tailorId = job.id;
@@ -543,8 +544,12 @@
     if (r?.tips?.length) html += `<details class="ttips"><summary>The rating's tips this uses</summary><ul class="tips">${r.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
     if (!M.aiReady()) html += `<p class="muted small">To tailor here, set up free local AI with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="tSettings">Resume settings</button>. Or use <b>Copy for Claude</b> for free.</p>`;
     html += `<p class="muted small guard">The AI may only reword, reorder and emphasize what your resume already says. It must not add skills, jobs or numbers. Check every change before you use it. Your saved resume stays the same unless you click <b>Make this my main resume</b>.</p>`;
+    const err = !running && tailorErr[j.id];
+    if (err) html += `<div class="terr"><b>Tailoring didn't work.</b> ${esc(err.message)}
+      ${err.raw ? `<details><summary>Show what the AI sent back</summary><pre>${esc(err.raw.slice(0, 20000))}</pre></details>` : ''}</div>`;
+    if (running) html += '<p class="muted">Working on it. Local models can take a minute or two. The result shows up here when it finishes.</p>';
     if (!t) {
-      html += running ? '<p class="muted">Working on it. Local models can take a minute or two.</p>' : '<p class="muted">No tailored version for this job yet.</p>';
+      html += running || err ? '' : '<p class="muted">No tailored version for this job yet.</p>';
       m.innerHTML = html; wireTailor(j); return;
     }
     const base = t.base || M.resume.text;
@@ -552,11 +557,14 @@
     const nOk = t.changes.filter((c) => c.ok).length;
     html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ' · <b>made from your previous resume</b>' : ''}</span>
       ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}</div>
-      <h3>Changes <span class="muted small">${nOk} of ${t.changes.length} accepted${t.skipped ? ` · ${t.skipped} skipped because the AI quoted text that isn't in your resume` : ''}</span></h3>
+      <h3>Changes <span class="muted small">${nOk} of ${t.changes.length} accepted</span></h3>
       <ol class="changes">${t.changes.map((c, i) => `<li class="${c.ok ? '' : 'off'}">
         <label class="accept"><input type="checkbox" data-i="${i}" ${c.ok ? 'checked' : ''}> Accept</label>
         <div class="before">${esc(c.before)}</div><div class="after">${esc(c.after)}</div>
-        ${c.why ? `<div class="why muted small">${esc(c.why)}</div>` : ''}</li>`).join('') || '<li class="muted">The AI suggested no changes it could place in your resume. Try Re-tailor.</li>'}</ol>`;
+        ${c.why ? `<div class="why muted small">${esc(c.why)}</div>` : ''}</li>`).join('') || '<li class="muted">None of the AI\'s edits matched a line in your resume, so nothing was applied. You can still read them below, or try Re-tailor.</li>'}</ol>`;
+    if (t.unplaced?.length) html += `<details class="unplaced"${t.changes.length ? '' : ' open'}><summary>${t.unplaced.length} suggestion${t.unplaced.length === 1 ? '' : 's'} not applied: the AI quoted text that isn't in your resume</summary>
+      <ol class="changes">${t.unplaced.map((c) => `<li><div class="before nostrike">${esc(c.before)}</div><div class="after">${esc(c.after)}</div>${c.why ? `<div class="why muted small">${esc(c.why)}</div>` : ''}</li>`).join('')}</ol></details>`;
+    if (!t.changes.length && !t.unplaced?.length && t.raw) html += `<details open><summary>What the AI sent back</summary><pre class="raw">${esc(t.raw.slice(0, 20000))}</pre></details>`;
     if (t.consider?.length) html += `<h3>Consider adding <span class="muted small">only if it's true for you</span></h3><div>${skillChips(t.consider, 'no')}</div>`;
     html += `<h3>Result</h3><textarea id="tResult" rows="18" readonly>${esc(result)}</textarea>
       <div class="actions"><button class="btn small" id="tCopyRes">Copy</button>
@@ -605,12 +613,14 @@
       const b = $('#tRun');
       if (b && tailorId === j.id) b.textContent = `Tailoring… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (click to cancel)`;
     };
+    delete tailorErr[j.id];
     renderTailorMain(); tick();
     const timer = setInterval(tick, 1000);
     try {
       const t = await M.tailor(j, j.gone ? '' : await M.description(j), { signal: run.ctl.signal, onProgress: tick });
       toast(`Tailored for ${j.company}: ${t.changes.length} change${t.changes.length === 1 ? '' : 's'} to review`);
     } catch (err) {
+      if (err.message !== 'Canceled.') tailorErr[j.id] = { message: err.message, raw: err.raw || '' };
       toast(err.message);
     } finally {
       clearInterval(timer); tailorRun = null;

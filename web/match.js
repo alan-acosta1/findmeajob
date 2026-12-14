@@ -243,6 +243,7 @@ window.FMJMatch = (() => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         model: ai.ollamaModel, stream: true, format: req.schema,
+        ...(req.think === false ? { think: false } : {}),
         options: { temperature: 0, num_ctx: req.numCtx || 8192 },
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: `${req.user}\n\nAnswer only with JSON.` }],
       }),
@@ -258,7 +259,7 @@ window.FMJMatch = (() => {
       }
       // Stream so the page can show progress; collect the answer text.
       const reader = r.body.getReader(), dec = new TextDecoder();
-      let buf = '', text = '', n = 0, last = {};
+      let buf = '', text = '', thinking = '', n = 0, last = {};
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -270,11 +271,13 @@ window.FMJMatch = (() => {
           const m = JSON.parse(line);
           if (m.error) throw new Error(m.error);
           text += m.message?.content || '';
+          thinking += m.message?.thinking || '';
           n++; last = m;
           onProgress?.(n);
         }
       }
-      return { text, by: `Ollama ${ai.ollamaModel}`, tokens: (last.prompt_eval_count || 0) + (last.eval_count || 0), cost: 0 };
+      if (req.think === false && !text.trim() && thinking.trim()) text = thinking;  // some models put the answer there
+      return { text, done_reason: last.done_reason, by: `Ollama ${ai.ollamaModel}`, tokens: (last.prompt_eval_count || 0) + (last.eval_count || 0), cost: 0 };
     } catch (e) {
       if (ctl.signal.aborted) {
         throw new Error(ctl.signal.reason === 'cancel' ? 'Canceled.'
@@ -314,6 +317,14 @@ window.FMJMatch = (() => {
     return res;
   }
   const callAI = (req, opts) => (ai.provider === 'ollama' ? callOllama(req, opts) : callClaude(req));
+  // Lenient: strip thinking and code fences, then take the outermost {...}.
+  function looseJSON(text) {
+    const t = String(text || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').trim();
+    try { return JSON.parse(t); } catch { /* fall through */ }
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch { /* fall through */ } }
+    return null;
+  }
   function parseJSON(text) {
     try { return JSON.parse(text.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); }
     catch { throw new Error('Got an unreadable answer. Try again.'); }
@@ -358,7 +369,12 @@ window.FMJMatch = (() => {
     const i = text.indexOf(b);
     if (i >= 0) return [i, i + b.length];
     const m = new RegExp(b.split(/\s+/).map(esc_re).join('\\s+')).exec(text);
-    return m ? [m.index, m.index + m[0].length] : null;
+    if (m) return [m.index, m.index + m[0].length];
+    // Last try: same words in the same order, ignoring case, punctuation and bullet characters.
+    const words = b.match(/[A-Za-z0-9]+/g);
+    if (!words || words.length < 3) return null;
+    const w = new RegExp(words.map(esc_re).join('[^A-Za-z0-9]+'), 'i').exec(text);
+    return w ? [w.index, w.index + w[0].length] : null;
   }
   /** Resume text with the accepted changes applied. */
   function applyChanges(text, changes) {
@@ -370,18 +386,30 @@ window.FMJMatch = (() => {
     return text;
   }
 
+  const pick = (o, keys) => { for (const k of keys) if (o && typeof o[k] === 'string' && o[k].trim()) return o[k]; return ''; };
   async function tailor(job, desc, opts = {}) {
     if (!resume) throw new Error('Add your resume first.');
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
-    const got = await callAI({ system: TAILOR_SYSTEM, user: tailorUser(job, desc), schema: TAILOR_SCHEMA, maxTokens: 3000, numCtx: 12288 }, opts);
-    const out = parseJSON(got.text);
-    const all = (Array.isArray(out.changes) ? out.changes : []).map((c) => ({
-      before: String(c.before || ''), after: String(c.after || ''), why: String(c.why || ''), ok: true,
+    const got = await callAI({ system: TAILOR_SYSTEM, user: tailorUser(job, desc), schema: TAILOR_SCHEMA, maxTokens: 4000, numCtx: 16384, think: false }, opts);
+    const out = looseJSON(got.text);
+    const list = out && (out.changes || out.edits || out.suggestions);
+    if (!Array.isArray(list)) {
+      const err = new Error(got.done_reason === 'length'
+        ? 'The AI ran out of room before finishing. Try again, or try a bigger model such as qwen3:8b.'
+        : got.text.trim() ? "The AI's answer wasn't in the expected format. Try again." : 'The AI returned an empty answer. Try again.');
+      err.raw = got.text; throw err;
+    }
+    const all = list.map((c) => ({
+      before: pick(c, ['before', 'original', 'old', 'from']), after: pick(c, ['after', 'revised', 'new', 'to', 'rewrite']),
+      why: pick(c, ['why', 'reason', 'rationale']), ok: true,
     })).filter((c) => c.before.trim() && c.after.trim() && c.before.trim() !== c.after.trim());
     const changes = all.filter((c) => locate(resume.text, c.before));  // only edits to text that is really there
     const t = {
-      resume: resumeHash(), base: resume.text, job: { company: job.company, title: job.title, url: job.url, location: job.location }, at: new Date().toISOString(), by: got.by, summary: String(out.summary || ''), changes,
-      skipped: all.length - changes.length, consider: (out.consider_adding || []).slice(0, 6).map(String), cost: got.cost,
+      resume: resumeHash(), base: resume.text, job: { company: job.company, title: job.title, url: job.url, location: job.location },
+      at: new Date().toISOString(), by: got.by, summary: String(out.summary || ''), changes,
+      unplaced: all.filter((c) => !changes.includes(c)).map(({ before, after, why }) => ({ before, after, why })),
+      skipped: all.length - changes.length, consider: (Array.isArray(out.consider_adding) ? out.consider_adding : []).slice(0, 6).map(String),
+      cost: got.cost, raw: changes.length ? undefined : got.text,
     };
     saveTailored(job.id, t);
     return t;

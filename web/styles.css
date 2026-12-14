@@ -173,3 +173,21 @@ label.desc textarea { padding: 7px 10px; border: 1px solid var(--line); border-r
 #matchDialog .actions, #resumeDialog .actions { flex-wrap: wrap; }
 .chip.part { background: transparent; border-style: dashed; color: var(--amber); }
 #mDesc { white-space: pre-wrap; }
+
+/* match details: side panel covering the right half; the job list stays usable on the left */
+dialog.panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: max(420px, 50vw); max-width: 100vw; height: 100dvh; max-height: none;
+  border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: -12px 0 32px rgba(0,0,0,.18); overflow-y: auto; z-index: 20;
+  animation: slidein .18s ease-out; }
+@keyframes slidein { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+dialog.panel form { padding: 22px 26px 28px; min-height: 100%; display: flex; flex-direction: column; }
+dialog.panel h2 { font-size: 20px; padding-right: 40px; }
+dialog.panel .actions { position: sticky; bottom: -28px; background: var(--panel); padding: 12px 0 16px; margin-top: auto; border-top: 1px solid var(--line); }
+dialog.panel label.desc { flex: 1; }
+dialog.panel label.desc textarea { min-height: 260px; flex: 1; }
+body.panel-open main { margin-right: max(420px, 50vw); max-width: none; }
+tr.current td { background: var(--soft) !important; }
+.btn:disabled { opacity: .6; cursor: default; }
+@media (max-width: 900px) {
+  dialog.panel { width: 100vw; }
+  body.panel-open main { margin-right: 0; }
+}

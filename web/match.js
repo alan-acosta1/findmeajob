@@ -170,7 +170,17 @@ window.FMJMatch = (() => {
   }
   const settings = () => ({ provider: ai.provider, apiKey: ai.apiKey, ollamaUrl: ai.ollamaUrl, ollamaModel: ai.ollamaModel });
   const aiReady = () => (ai.provider === 'claude' && !!ai.apiKey) || ai.provider === 'ollama';
-  const rating = (id) => ai.ratings[id] || null;
+  // Ratings remember which resume they were made with; a new resume means a new rating.
+  const resumeHash = () => {
+    let h = 5381; const t = resume?.text || '';
+    for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  };
+  const isCurrent = (r) => !!r && (!r.resume || r.resume === resumeHash());  // older ratings have no hash
+  /** The saved rating for this job with the current resume, or null. */
+  const rating = (id) => (isCurrent(ai.ratings[id]) ? ai.ratings[id] : null);
+  /** A saved rating made with an earlier resume, or null. */
+  const oldRating = (id) => (ai.ratings[id] && !isCurrent(ai.ratings[id]) ? ai.ratings[id] : null);
 
   const SCHEMA = {
     type: 'object', additionalProperties: false,
@@ -286,7 +296,7 @@ window.FMJMatch = (() => {
   }
 
   async function rate(job, desc, opts = {}) {
-    if (ai.ratings[job.id]) return ai.ratings[job.id];          // never rate the same job twice
+    if (!opts.force && rating(job.id)) return rating(job.id);   // saved: same job, same resume
     if (!resume) throw new Error('Add your resume first.');
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
     const got = ai.provider === 'ollama' ? await callOllama(job, desc, opts) : await callClaude(job, desc);
@@ -296,7 +306,7 @@ window.FMJMatch = (() => {
     const res = {
       score: Math.max(0, Math.min(100, Math.round(+out.score || 0))), verdict: String(out.verdict || ''),
       matched: list(out.matched, 8), missing: list(out.missing, 6), tips: list(out.tips, 3),
-      with_description: !!desc, by: got.by, at: new Date().toISOString(), tokens: got.tokens, cost: got.cost,
+      with_description: !!desc, by: got.by, resume: resumeHash(), at: new Date().toISOString(), tokens: got.tokens, cost: got.cost,
     };
     ai = loadAI();  // another tab may have added ratings meanwhile
     ai.ratings[job.id] = res; saveAI();
@@ -306,7 +316,7 @@ window.FMJMatch = (() => {
 
   return {
     loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
-    score, description, copyPrompt, rate, rating, settings, setSettings, aiReady, testOllama,
+    score, description, copyPrompt, rate, rating, oldRating, settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
   };

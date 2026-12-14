@@ -17,9 +17,13 @@ window.FMJMatch = (() => {
   /* ---------- skills vocabulary ---------- */
   let matchers = [];
   let areas = {};
+  const weight = {};   // skill -> weight (generic terms count less)
+  const related = {};  // skill -> Set of related skills (half credit)
   async function loadVocab() {
     const r = await fetch('data/skills.json', { cache: 'no-cache' });
     const v = await r.json();
+    for (const s of v.skills) weight[s.name] = s.w ?? 1;
+    for (const g of v.related || []) for (const a of g) for (const b of g) if (a !== b) (related[a] ||= new Set()).add(b);
     matchers = v.skills.map((s) => [s.name, new RegExp(`(?<![a-z0-9+#.])(?:${s.re.join('|')})(?![a-z0-9+#])`, 'i')]);
     areas = Object.fromEntries(Object.entries(v.areas).map(([k, a]) => [k, {
       skills: a.skills,
@@ -75,7 +79,10 @@ window.FMJMatch = (() => {
     if (found.length) return found;
     return [{ ai_ml: 'ml', data: 'data' }[job.role_category] || 'swe'];
   }
-  /** { score 0-100, matched[], missing[], basis: 'posting'|'title' } or null with no resume. */
+  /** Keyword match, or null with no resume:
+   *  { score 0-100, basis: 'posting'|'title', matched[], partial[[skill, via]], missing[], missingPref[] }
+   *  With a description: required skills count fully, nice-to-have ones half, generic terms (Git, Agile…)
+   *  less, and a related skill you do have (Java for Kotlin, AWS for GCP) earns half credit. */
   function score(job) {
     if (!resume) return null;
     if (scoreCache.has(job.id)) return scoreCache.get(job.id);
@@ -83,20 +90,40 @@ window.FMJMatch = (() => {
     const ar = jobAreas(job);
     const strength = (a) => Math.min(1, areas[a].skills.filter((s) => have.has(s)).length / 4);
     const areaFit = ar.reduce((s, a) => s + strength(a), 0) / ar.length;
-    const fromPosting = job.skills || [];
-    const want = [...new Set([...fromPosting, ...extract(job.title)])];
+    const req = [...new Set([...(job.skills || []), ...extract(job.title)])];
+    const pref = (job.skills_pref || []).filter((s) => !req.includes(s));
+    const via = (s) => [...(related[s] || [])].find((r) => have.has(r));
     let res;
-    if (fromPosting.length >= 3) {
-      const matched = want.filter((s) => have.has(s));
-      const fit = matched.length / want.length;
-      res = { score: Math.round(100 * (0.6 * Math.pow(fit, 0.7) + 0.4 * areaFit)), matched, missing: want.filter((s) => !have.has(s)), basis: 'posting' };
+    if ((job.skills || []).length + pref.length >= 2) {
+      let got = 0, total = 0;
+      const matched = [], partial = [], missing = [], missingPref = [];
+      for (const [list, mult] of [[req, 1], [pref, 0.5]]) {
+        for (const s of list) {
+          const w = (weight[s] ?? 1) * mult;
+          total += w;
+          if (have.has(s)) { got += w; matched.push(s); }
+          else if (via(s)) { got += w / 2; partial.push([s, via(s)]); }
+          else (mult === 1 ? missing : missingPref).push(s);
+        }
+      }
+      const fit = total ? got / total : 0;
+      res = { score: Math.round(100 * (0.75 * Math.pow(fit, 0.75) + 0.25 * areaFit)), basis: 'posting', matched, partial, missing, missingPref };
     } else {
       const typical = [...new Set(ar.flatMap((a) => areas[a].skills))];
-      res = { score: Math.round(100 * (0.3 + 0.42 * areaFit)), matched: typical.filter((s) => have.has(s)),
-        missing: typical.filter((s) => !have.has(s)).slice(0, 5), basis: 'title' };
+      res = { score: Math.round(100 * (0.3 + 0.42 * areaFit)), basis: 'title', matched: typical.filter((s) => have.has(s)),
+        partial: [], missing: typical.filter((s) => !have.has(s)).slice(0, 5), missingPref: [] };
     }
     scoreCache.set(job.id, res);
     return res;
+  }
+
+  /* ---------- job descriptions (data/desc/<first 2 chars of id>.json, loaded on demand) ---------- */
+  const shards = new Map();
+  async function description(job) {
+    if (!job?.has_desc) return '';
+    const key = job.id.slice(0, 2);
+    if (!shards.has(key)) shards.set(key, fetch(`data/desc/${key}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+    return (await shards.get(key))[job.id] || '';
   }
 
   /* ---------- prompt (shared by Copy for Claude and the API call) ---------- */
@@ -105,7 +132,8 @@ window.FMJMatch = (() => {
     `Type: ${job.job_type === 'fulltime' ? 'Full-time (new grad)' : 'Internship'}`,
     `Location: ${job.location || 'Unspecified'}`,
     job.url ? `Posting: ${job.url}` : '',
-    job.skills?.length ? `Skills mentioned in the posting: ${job.skills.join(', ')}` : '',
+    !desc && job.skills?.length ? `Skills the posting asks for: ${job.skills.join(', ')}` : '',
+    !desc && job.skills_pref?.length ? `Nice to have: ${job.skills_pref.join(', ')}` : '',
     desc ? `Job description:\n${clean(desc).slice(0, DESC_CHARS)}` : '',
   ].filter(Boolean).join('\n');
 
@@ -245,7 +273,7 @@ window.FMJMatch = (() => {
 
   return {
     loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
-    score, copyPrompt, rate, rating, settings, setSettings, aiReady, testOllama,
+    score, description, copyPrompt, rate, rating, settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
   };

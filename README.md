@@ -20,5 +20,5 @@ A personal job board for SWE / AI-ML / data **summer internships** and **new gra
 ## Feed format
 `{"generated_at", "count", "sources", "failed_sources", "jobs": [...]}`; each job has
 `id, title, company, location, remote, job_type ("internship"|"fulltime"), role_category ("swe"|"ai_ml"|"data"), url, date_posted (YYYY-MM-DD), source, active` and optionally `season, salary, sponsorship, tags, skills`.
-`skills` comes from the public job description of Greenhouse / Lever / Ashby postings, matched against `web/data/skills.json`; results are cached in `pipeline/state/skills.json` so each posting is read once.
+`skills_pref, has_desc` too. `pipeline/descriptions.py` reads each posting's public description once: Greenhouse, Lever, Ashby, Workday, SmartRecruiters and Workable through their JSON APIs, and other sites (including go.vansh.nyc short links) through the schema.org JobPosting data on the page. Text goes to `web/data/desc/*.json`; required and nice-to-have skills (vocabulary `web/data/skills.json`) go on the job. `pipeline/state/descriptions.json` remembers what was read, so each refresh only fetches new postings (up to 2,500 a run) and retries a dead end at most 3 times.
 `id` is stable across refreshes (hash of company + title + job type), so tracker entries stay linked.

@@ -20,9 +20,11 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
   Add jobs found elsewhere, export CSV, back up / restore as JSON.
 
 - **Resume match**: click **Add resume** (top right), upload a PDF or text file or paste it. Every job gets a
-  match score from the skills it shares with your resume (`~` means estimated from the title only, because the
-  feed has no description for that job). Sort by best match and filter by minimum match. Click a score for details.
-- **AI rating** (optional): in a job's match details,
+  match score from the skills it shares with the job description. Required skills count fully, nice-to-have ones
+  half, generic ones (Git, Agile, testing) less, and a related skill you have (Java for Kotlin, AWS for GCP) earns
+  half credit. `~` means no description was found, so the score is estimated from the title. Sort by best match and
+  filter by minimum match. Click a score for details; the details box shows the full description.
+- **AI rating** (optional): in a job's match details (the description is filled in for you when the feed has it),
   - **Copy for Claude** (free) copies a prompt with your resume and the job and opens claude.ai to paste it.
   - **Rate with AI** gives a score, matched and missing skills, and tips. Each job is rated once and saved.
     Pick the engine under Resume › AI rating: **Ollama** (free, runs on your computer) or your own
@@ -62,5 +64,7 @@ even after the posting leaves the feed.
 ## Feed schema
 `{ generated_at, jobs: [{ id, title, company, location, remote?, job_type: "internship"|"fulltime",
 role_category: "swe"|"ai_ml"|"data"|"other", url, date_posted: "YYYY-MM-DD", source, season?, salary?,
-sponsorship?, tags?, skills?, active? }] }`. `skills` lists skill names found in the posting's description
-(Greenhouse, Lever and Ashby postings only); the vocabulary is `data/skills.json`.
+sponsorship?, tags?, skills?, skills_pref?, has_desc?, active? }] }`. `skills` lists required skills found in
+the posting's description and `skills_pref` the nice-to-have ones; the vocabulary, weights and related-skill groups
+are in `data/skills.json`. Descriptions themselves live in `data/desc/<first 2 characters of id>.json`
+(`{ id: text }`), so the main feed stays small and the site loads a description only when you open a job.

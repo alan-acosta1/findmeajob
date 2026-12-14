@@ -76,7 +76,7 @@
       .filter((j) => ui.type === 'all' || j.job_type === ui.type)
       .filter((j) => ui.roles.has(j.role_category || 'other'))
       .filter((j) => !ui.age || daysAgo(j.date_posted) < ui.age)
-      .filter((j) => !q || `${j.company} ${j.title} ${j.location} ${(j.tags || []).join(' ')}`.toLowerCase().includes(q))
+      .filter((j) => !q || `${j.company} ${j.title} ${j.location} ${(j.tags || []).join(' ')} ${(j.skills || []).join(' ')}`.toLowerCase().includes(q))
       .filter((j) => !ui.minMatch || !M.resume || bestScore(j) >= ui.minMatch)
       .sort(ui.sort === 'match' && M.resume
         ? (a, b) => bestScore(b) - bestScore(a) || (b.date_posted || '').localeCompare(a.date_posted || '')
@@ -89,7 +89,7 @@
     if (!M.resume) return '';
     const k = M.score(j), r = M.rating(j.id);
     const tip = k.basis === 'posting'
-      ? `Keyword match with the posting. Matched: ${k.matched.join(', ') || 'none'}. Missing: ${k.missing.join(', ') || 'none'}.`
+      ? `Keyword match with the posting. You have: ${[...k.matched, ...k.partial.map(([s]) => s + ' (related)')].join(', ') || 'none'}. Missing: ${k.missing.join(', ') || 'none'}.`
       : `Estimated from the job title (no description available). Click for details.`;
     return `<button class="match m-${band(k.score)}" data-act="match" title="${esc(tip)}">${k.basis === 'title' ? '~' : ''}${k.score}% match</button>` +
       (r ? `<button class="match ai m-${band(r.score)}" data-act="match" title="${esc(`AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}</button>` : '');
@@ -387,9 +387,11 @@
   function renderMatch() {
     const j = matchJob, k = M.score(j), r = M.rating(j.id);
     $('#mKeyword').innerHTML = `<div class="mhead"><span class="big m-${band(k.score)}">${k.basis === 'title' ? '~' : ''}${k.score}%</span>
-      <span><b>Keyword match</b> (free)<br><span class="muted small">${k.basis === 'posting' ? 'Skills in the posting compared with your resume.' : 'No description in the feed, so this is estimated from the job title and the skills typical for it.'}</span></span></div>
+      <span><b>Keyword match</b> (free)<br><span class="muted small">${k.basis === 'posting' ? 'Skills in the posting compared with your resume. Required skills count most; nice-to-haves and generic ones less.' : 'No description for this job, so this is estimated from the job title and the skills typical for it.'}</span></span></div>
       ${k.matched.length ? `<div class="small">You have: ${skillChips(k.matched, 'yes')}</div>` : ''}
-      ${k.missing.length ? `<div class="small">${k.basis === 'posting' ? 'Not on your resume' : 'Often asked for'}: ${skillChips(k.missing, 'no')}</div>` : ''}`;
+      ${k.partial.length ? `<div class="small">Related: ${skillChips(k.partial.map(([s, v]) => `${s} (you know ${v})`), 'part')}</div>` : ''}
+      ${k.missing.length ? `<div class="small">${k.basis === 'posting' ? 'Required, not on your resume' : 'Often asked for'}: ${skillChips(k.missing, 'no')}</div>` : ''}
+      ${k.missingPref.length ? `<div class="small">Nice to have: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
     if (r) {
       $('#mAI').innerHTML = `<div class="mhead"><span class="big m-${band(r.score)}">${r.score}</span>
         <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}</span><br>${esc(r.verdict)}</span></div>
@@ -402,8 +404,9 @@
       $('#mSettings').onclick = () => { mdlg.close(); openResume(); $('#aiBox').open = true; };
     } else $('#mAI').innerHTML = '';
     $('#mRate').hidden = !!r || !M.aiReady();
-    $('#mDesc').closest('label').hidden = !!r;
+    $('#mDesc').closest('label').hidden = !!r && !matchDesc;
   }
+  let matchDesc = '';
   function openMatch(job) {
     if (!M.resume) return openResume();
     M.reloadAI();
@@ -412,10 +415,19 @@
     $('#mSub').textContent = [TYPE_LABEL[job.job_type], job.location].filter(Boolean).join(' · ');
     const url = safeUrl(job.url);
     $('#mOpen').hidden = !url; if (url) $('#mOpen').href = url;
-    $('#mDesc').value = '';
+    $('#mDesc').value = ''; matchDesc = '';
+    $('#mDescLabel').textContent = job.has_desc ? 'Job description (loading…)' : 'Job description (not available for this posting; paste it for a sharper AI rating)';
     $('#mRate').disabled = false; $('#mRate').textContent = 'Rate with AI';
     renderMatch();
     mdlg.showModal();
+    if (job.has_desc) {
+      M.description(job).then((d) => {
+        if (matchJob !== job) return;
+        matchDesc = d; $('#mDesc').value = d;
+        $('#mDescLabel').textContent = d ? 'Job description (from the posting; used by Copy for Claude and Rate with AI)' : 'Job description (paste it for a sharper AI rating)';
+        renderMatch();
+      });
+    }
   }
   $('#mClose').onclick = () => mdlg.close();
   $('#mCopy').onclick = async () => {

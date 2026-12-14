@@ -1,5 +1,5 @@
 {
- "_note": "Shared by pipeline/scrape.py and web/app.js. Aliases are lowercase regexes matched as whole words.",
+ "_note": "Shared by pipeline/descriptions.py and web/match.js. Aliases are lowercase regexes matched as whole words; w = weight (default 1); related = groups that earn half credit for each other.",
  "skills": [
   {
    "name": "Python",
@@ -31,7 +31,8 @@
    "name": "C++",
    "re": [
     "c\\+\\+",
-    "cpp"
+    "cpp",
+    "c\\+\\+\\d\\d"
    ]
   },
   {
@@ -198,7 +199,8 @@
    "re": [
     "restful(?: apis?)?",
     "rest apis?"
-   ]
+   ],
+   "w": 0.6
   },
   {
    "name": "Django",
@@ -266,7 +268,8 @@
   {
    "name": "PostgreSQL",
    "re": [
-    "postgres(?:ql)?"
+    "postgres(?:ql)?",
+    "psql"
    ]
   },
   {
@@ -355,7 +358,8 @@
     "ms excel",
     "microsoft excel",
     "excel(?=\\s*(?:[,/;)|]|and |spreadsheet|vba|$))"
-   ]
+   ],
+   "w": 0.4
   },
   {
    "name": "Tableau",
@@ -384,7 +388,8 @@
     "statistical",
     "a/b test(?:ing|s)?",
     "hypothesis testing"
-   ]
+   ],
+   "w": 0.8
   },
   {
    "name": "Data visualization",
@@ -400,7 +405,9 @@
    "name": "Machine learning",
    "re": [
     "machine learning",
-    "ml"
+    "ml",
+    "ai/ml",
+    "ml/ai"
    ]
   },
   {
@@ -529,7 +536,7 @@
    "name": "GCP",
    "re": [
     "gcp",
-    "google cloud"
+    "google cloud(?: platform)?"
    ]
   },
   {
@@ -548,7 +555,9 @@
    "name": "Kubernetes",
    "re": [
     "kubernetes",
-    "k8s"
+    "k8s",
+    "eks",
+    "gke"
    ]
   },
   {
@@ -571,7 +580,8 @@
    "re": [
     "linux",
     "unix"
-   ]
+   ],
+   "w": 0.5
   },
   {
    "name": "Git",
@@ -579,7 +589,8 @@
     "git",
     "github",
     "gitlab"
-   ]
+   ],
+   "w": 0.3
   },
   {
    "name": "Distributed systems",
@@ -611,7 +622,8 @@
     "cybersecurity",
     "cryptography",
     "penetration testing"
-   ]
+   ],
+   "w": 0.6
   },
   {
    "name": "Embedded",
@@ -628,13 +640,15 @@
    "re": [
     "data structures",
     "algorithms"
-   ]
+   ],
+   "w": 0.5
   },
   {
    "name": "OOP",
    "re": [
     "object[- ]oriented"
-   ]
+   ],
+   "w": 0.4
   },
   {
    "name": "Testing",
@@ -645,14 +659,16 @@
     "junit",
     "jest",
     "selenium"
-   ]
+   ],
+   "w": 0.3
   },
   {
    "name": "Agile",
    "re": [
     "agile",
     "scrum"
-   ]
+   ],
+   "w": 0.2
   },
   {
    "name": "Quant / finance",
@@ -668,20 +684,125 @@
    "name": "Full stack",
    "re": [
     "full[- ]?stack"
-   ]
+   ],
+   "w": 0.5
   },
   {
    "name": "Backend",
    "re": [
     "back[- ]?end"
-   ]
+   ],
+   "w": 0.4
   },
   {
    "name": "Frontend",
    "re": [
     "front[- ]?end"
-   ]
+   ],
+   "w": 0.5
   }
+ ],
+ "related": [
+  [
+   "Java",
+   "Kotlin",
+   "Scala",
+   "C#"
+  ],
+  [
+   "JavaScript",
+   "TypeScript"
+  ],
+  [
+   "C",
+   "C++",
+   "Rust"
+  ],
+  [
+   "PyTorch",
+   "TensorFlow",
+   "JAX"
+  ],
+  [
+   "AWS",
+   "GCP",
+   "Azure"
+  ],
+  [
+   "PostgreSQL",
+   "MySQL",
+   "SQL"
+  ],
+  [
+   "React",
+   "Vue",
+   "Angular",
+   "Next.js",
+   "React Native"
+  ],
+  [
+   "Django",
+   "Flask",
+   "FastAPI",
+   "Spring",
+   "Rails",
+   "Express",
+   "Node.js"
+  ],
+  [
+   "Docker",
+   "Kubernetes"
+  ],
+  [
+   "Spark",
+   "Hadoop",
+   "Databricks",
+   "Snowflake",
+   "BigQuery"
+  ],
+  [
+   "Tableau",
+   "Power BI",
+   "Data visualization"
+  ],
+  [
+   "iOS",
+   "Swift"
+  ],
+  [
+   "Android",
+   "Kotlin"
+  ],
+  [
+   "Machine learning",
+   "Deep learning",
+   "scikit-learn"
+  ],
+  [
+   "LLMs",
+   "NLP"
+  ],
+  [
+   "Airflow",
+   "dbt",
+   "ETL"
+  ],
+  [
+   "Computer vision",
+   "Perception"
+  ],
+  [
+   "Python",
+   "R"
+  ],
+  [
+   "MongoDB",
+   "Redis"
+  ],
+  [
+   "Terraform",
+   "CI/CD"
+  ]
  ],
  "areas": {
   "ml": {

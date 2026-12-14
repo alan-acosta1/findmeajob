@@ -29,6 +29,9 @@ import sys
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import descriptions  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = "findmeajob-feed/1.0 (personal job search aggregator)"
 TODAY = dt.datetime.now(dt.timezone.utc).date()
@@ -356,122 +359,6 @@ def src_ashby(company: str, slug: str):
 
 ATS = {"greenhouse": src_greenhouse, "lever": src_lever, "ashby": src_ashby}
 
-# ------------------------------------------------------ skills from postings
-# For postings hosted on Greenhouse, Lever or Ashby, read the public job description
-# once and keep only the skill names it mentions (vocabulary: web/data/skills.json, shared
-# with the web app's resume matcher). Results are cached by job id in pipeline/state/skills.json,
-# so each run only fetches postings it hasn't seen before.
-
-RE_GH = re.compile(r"https?://(?:job-boards|boards)(\.eu)?\.greenhouse\.io/([^/?#]+)/jobs/(\d+)", re.I)
-RE_GH_EMBED = re.compile(r"https?://boards(\.eu)?\.greenhouse\.io/embed/job_app\?(?=.*\bfor=([^&#]+))(?=.*\btoken=(\d+))", re.I)
-RE_LEVER = re.compile(r"https?://jobs(\.eu)?\.lever\.co/([^/?#]+)/([0-9a-f-]{36})", re.I)
-RE_ASHBY = re.compile(r"https?://jobs\.ashbyhq\.com/([^/?#]+)/([0-9a-f-]{36})", re.I)
-
-
-def load_skill_matchers(path: str):
-    with open(path) as f:
-        vocab = json.load(f)
-    return [(s["name"], re.compile(r"(?<![a-z0-9+#.])(?:%s)(?![a-z0-9+#])" % "|".join(s["re"]), re.I))
-            for s in vocab["skills"]]
-
-
-def html_to_text(s: str) -> str:
-    s = html.unescape(html.unescape(s or ""))  # Greenhouse double-escapes its HTML
-    s = re.sub(r"<[^>]+>", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
-
-
-def extract_skills(text: str, matchers) -> list[str]:
-    text = re.sub(r"\s+", " ", (text or "").lower())
-    return [name for name, rx in matchers if rx.search(text)]
-
-
-def description_source(url: str):
-    """(kind, api_url_or_board, posting_id) for postings whose description is publicly readable."""
-    m = RE_GH.match(url or "") or RE_GH_EMBED.match(url or "")
-    if m:
-        eu, slug, pid = m.groups()
-        return "gh", f"https://boards-api{eu or ''}.greenhouse.io/v1/boards/{slug}/jobs/{pid}", pid
-    m = RE_LEVER.match(url or "")
-    if m:
-        eu, slug, pid = m.groups()
-        return "lever", f"https://api{eu or ''}.lever.co/v0/postings/{slug}/{pid}", pid
-    m = RE_ASHBY.match(url or "")
-    if m:
-        slug, pid = m.groups()
-        slug = urllib.parse.quote(urllib.parse.unquote(slug), safe="")
-        return "ashby", f"https://api.ashbyhq.com/posting-api/job-board/{slug}", pid.lower()
-    return None
-
-
-def description_text(kind: str, data, pid: str) -> str | None:
-    if kind == "gh":
-        return html_to_text(data.get("content"))
-    if kind == "lever":
-        parts = [data.get("descriptionPlain"), data.get("additionalPlain")]
-        parts += [f"{x.get('text', '')} {html_to_text(x.get('content'))}" for x in data.get("lists") or []]
-        return " ".join(p for p in parts if p)
-    if kind == "ashby":
-        for x in data.get("jobs", []):
-            if str(x.get("id", "")).lower() == pid or pid in str(x.get("jobUrl", "")).lower():
-                return x.get("descriptionPlain") or html_to_text(x.get("descriptionHtml"))
-    return None
-
-
-def add_skills(merged, cache: dict, matchers, max_fetch: int):
-    """Set job['skills'] from the cache, fetching descriptions for up to max_fetch new postings."""
-    todo = []
-    for j in merged:  # merged is newest first, so the backlog fills newest postings first
-        if j["id"] in cache:
-            continue
-        src = description_source(j.get("url"))
-        if src:
-            todo.append((j["id"], *src))
-    todo = todo[:max_fetch]
-    boards = {}  # one request per Ashby board, shared by its postings
-
-    def work(item):
-        jid, kind, api, pid = item
-        if kind == "ashby":
-            if api not in boards:
-                boards[api] = fetch_json(api)
-            data = boards[api]
-        else:
-            data = fetch_json(api)
-        text = description_text(kind, data, pid)
-        return jid, (extract_skills(text, matchers) if text else None)
-
-    got = failed = 0
-    # Ashby boards first and serially per board so each board is fetched once.
-    ashby = [t for t in todo if t[1] == "ashby"]
-    other = [t for t in todo if t[1] != "ashby"]
-    with cf.ThreadPoolExecutor(max_workers=16) as ex:
-        by_board = {}
-        for t in ashby:
-            by_board.setdefault(t[2], []).append(t)
-        futs = [ex.submit(lambda items: [work(t) for t in items], items) for items in by_board.values()]
-        futs += [ex.submit(lambda t: [work(t)], t) for t in other]
-        for fut in cf.as_completed(futs):
-            try:
-                results = fut.result()
-            except Exception:
-                failed += 1  # retried on the next run
-                continue
-            for jid, skills in results:
-                if skills is None:
-                    failed += 1
-                    continue
-                cache[jid] = skills
-                got += 1
-    live = {j["id"] for j in merged}
-    for k in [k for k in cache if k not in live]:
-        del cache[k]
-    for j in merged:
-        if cache.get(j["id"]):
-            j["skills"] = cache[j["id"]]
-    log(f"[ok] skills: {got} new postings read, {failed} failed, {sum(1 for j in merged if j.get('skills'))} jobs with skills")
-
-
 # -------------------------------------------------------------- pipeline
 
 
@@ -523,7 +410,7 @@ def merge(jobs, first_seen):
 
 
 FIELD_ORDER = ["id", "title", "company", "location", "remote", "job_type", "role_category", "url",
-               "date_posted", "source", "season", "salary", "sponsorship", "tags", "skills", "active"]
+               "date_posted", "source", "season", "salary", "sponsorship", "tags", "skills", "skills_pref", "has_desc", "active"]
 
 
 def main():
@@ -532,10 +419,11 @@ def main():
     ap.add_argument("--state", default=os.path.join(HERE, "state", "first_seen.json"))
     ap.add_argument("--companies", default=os.path.join(HERE, "companies.json"))
     ap.add_argument("--no-ats", action="store_true", help="skip company job board APIs")
-    ap.add_argument("--skills-state", default=os.path.join(HERE, "state", "skills.json"))
+    ap.add_argument("--desc-state", default=os.path.join(HERE, "state", "descriptions.json"))
+    ap.add_argument("--desc-dir", default=os.path.join(HERE, "..", "web", "data", "desc"))
     ap.add_argument("--skills-vocab", default=os.path.join(HERE, "..", "web", "data", "skills.json"))
-    ap.add_argument("--max-desc-fetch", type=int, default=1500,
-                    help="most new job descriptions to read per run (0 skips skill extraction)")
+    ap.add_argument("--max-desc-fetch", type=int, default=2500,
+                    help="most new job descriptions to read per run (0 skips them)")
     ap.add_argument("--max-age-days", type=int, default=240,
                     help="drop postings older than this many days")
     args = ap.parse_args()
@@ -579,15 +467,12 @@ def main():
         first_seen.setdefault(j["id"], j["date_posted"])
     merged.sort(key=lambda j: (j["date_posted"], j["company"].lower(), j["title"].lower()), reverse=True)
 
-    skills_cache = {}
-    if os.path.exists(args.skills_state):
-        with open(args.skills_state) as f:
-            skills_cache = json.load(f)
     if args.max_desc_fetch > 0 and os.path.exists(args.skills_vocab):
         try:
-            add_skills(merged, skills_cache, load_skill_matchers(args.skills_vocab), args.max_desc_fetch)
-        except Exception as e:  # skills are a bonus; never fail the feed over them
-            log(f"[warn] skills: {type(e).__name__}: {e}")
+            descriptions.run(merged, desc_dir=args.desc_dir, state_path=args.desc_state,
+                             vocab_path=args.skills_vocab, max_fetch=args.max_desc_fetch)
+        except Exception as e:  # descriptions are a bonus; never fail the feed over them
+            log(f"[warn] descriptions: {type(e).__name__}: {e}")
     merged = [{k: j[k] for k in FIELD_ORDER if k in j} for j in merged]
 
     # Safety net: never overwrite a good feed with a near-empty one.
@@ -616,8 +501,6 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.state)), exist_ok=True)
     with open(args.state, "w") as f:
         json.dump(first_seen, f, sort_keys=True, indent=0)
-    with open(args.skills_state, "w") as f:
-        f.write("{\n" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v)}" for k, v in sorted(skills_cache.items())) + "\n}\n")
 
     by = {}
     for j in merged:

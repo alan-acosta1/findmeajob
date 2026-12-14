@@ -470,7 +470,8 @@ def main():
     if args.max_desc_fetch > 0 and os.path.exists(args.skills_vocab):
         try:
             descriptions.run(merged, desc_dir=args.desc_dir, state_path=args.desc_state,
-                             vocab_path=args.skills_vocab, max_fetch=args.max_desc_fetch)
+                             vocab_path=args.skills_vocab, max_fetch=args.max_desc_fetch,
+                             skip_hosts=("myworkdayjobs.com",))  # read from a home computer: pipeline/mac/
         except Exception as e:  # descriptions are a bonus; never fail the feed over them
             log(f"[warn] descriptions: {type(e).__name__}: {e}")
     merged = [{k: j[k] for k in FIELD_ORDER if k in j} for j in merged]

@@ -13,6 +13,19 @@ A personal job board for SWE / AI-ML / data **summer internships** and **new gra
 - speedyapply SWE and AI college job lists (GitHub, USA)
 - Company job boards in `pipeline/companies.json`
 
+## Workday descriptions from a Mac (optional)
+Workday (about 2,000 of the jobs) refuses requests from GitHub's servers, so the Action skips it. A Mac can read
+those descriptions overnight instead and push them to the repo:
+
+    curl -fsSL https://raw.githubusercontent.com/alan-acosta1/findmeajob/main/pipeline/mac/install.sh | bash
+
+- Runs every night at 2:30 AM (or when the Mac wakes, if it was asleep) through launchd, keeping the Mac awake while it runs.
+- Reads one posting every 3 seconds, up to 800 a night, stops if Workday asks it to slow down, and skips postings that already have a description.
+- Works in its own clone (`~/.findmeajob-sync`) and commits only `pipeline/state/descriptions.json` and `web/data/desc/`. If the Action pushed meanwhile, it redoes its change on top and pushes again. The Action adds the new skills to the jobs at its next run, within 6 hours.
+- Needs git and Python 3 (`xcode-select --install`) and permission to push to the repo (`brew install gh && gh auth login && gh auth setup-git`). The installer checks both.
+- Run now: `launchctl kickstart gui/$(id -u)/com.findmeajob.descriptions` · Log: `tail -f ~/Library/Logs/findmeajob-descriptions.log`
+- Uninstall: `bash ~/.findmeajob-sync/pipeline/mac/uninstall.sh`
+
 ## Refreshing
 - Automatic: `.github/workflows/refresh-jobs.yml` runs every 6 hours and commits the new feed.
 - Manual: Actions tab -> "Refresh job feed" -> Run workflow, or locally `python3 pipeline/scrape.py`.

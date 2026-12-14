@@ -32,5 +32,6 @@ jobs:
             echo "No changes"
           else
             git commit -m "Refresh job feed ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            git push
+            # The Mac description sync (pipeline/mac/) may have pushed meanwhile: replay on top of it.
+            git push || { git pull --rebase -X theirs origin main && git push; }
           fi

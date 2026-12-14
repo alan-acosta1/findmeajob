@@ -316,7 +316,7 @@ window.FMJMatch = (() => {
 
   return {
     loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
-    score, description, copyPrompt, rate, rating, oldRating, settings, setSettings, aiReady, testOllama,
+    score, description, copyPrompt, rate, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
   };

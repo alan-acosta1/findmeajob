@@ -67,10 +67,21 @@
   function showNotice(html) { const n = $('#feedNotice'); n.innerHTML = html; n.hidden = false; }
 
   /* ---------- jobs view ---------- */
+  const anyRating = (id) => M.rating(id) || M.oldRating(id);
+  function ratedJobs() {
+    const applied = appliedJobIds();
+    const ids = new Set(M.ratedIds());
+    return feed.jobs.filter((j) => ids.has(j.id) && !applied.has(j.id));
+  }
   function filteredJobs() {
     const applied = appliedJobIds();
     const hidden = new Set(db.hidden);
     const q = ui.q.trim().toLowerCase();
+    if (ui.view === 'rated') {  // every job you rated, best AI score first; only search applies
+      return ratedJobs()
+        .filter((j) => !q || `${j.company} ${j.title} ${j.location}`.toLowerCase().includes(q))
+        .sort((a, b) => anyRating(b.id).score - anyRating(a.id).score || (b.date_posted || '').localeCompare(a.date_posted || ''));
+    }
     return feed.jobs
       .filter((j) => !applied.has(j.id))
       .filter((j) => ui.showHidden || !hidden.has(j.id))
@@ -88,12 +99,12 @@
   const band = (n) => (n >= 75 ? 'hi' : n >= 50 ? 'mid' : 'lo');
   function matchBadge(j) {
     if (!M.resume) return '';
-    const k = M.score(j), r = M.rating(j.id);
+    const k = M.score(j), r = anyRating(j.id), stale = r && !M.rating(j.id);
     const tip = k.basis === 'posting'
       ? `Keyword match with the posting. You have: ${[...k.matched, ...k.partial.map(([s]) => s + ' (related)')].join(', ') || 'none'}. Missing: ${k.missing.join(', ') || 'none'}.`
       : `Estimated from the job title (no description available). Click for details.`;
     return `<button class="match m-${band(k.score)}" data-act="match" title="${esc(tip)}">${k.basis === 'title' ? '~' : ''}${k.score}% match</button>` +
-      (r ? `<button class="match ai m-${band(r.score)}" data-act="match" title="${esc(`AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}</button>` : '');
+      (r ? `<button class="match ai m-${band(r.score)}${stale ? ' stale' : ''}" data-act="match" title="${esc(`${stale ? 'Rated with your previous resume. ' : ''}AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}${stale ? ' (old)' : ''}</button>` : '');
   }
 
   const PAGE = 150;
@@ -105,7 +116,7 @@
     const hidden = new Set(db.hidden);
     let html = '', lastGroup = null;
     for (const j of jobs) {
-      const g = ui.sort === 'match' && M.resume ? lastGroup : groupLabel(j.date_posted);
+      const g = (ui.sort === 'match' && M.resume) || ui.view === 'rated' ? lastGroup : groupLabel(j.date_posted);
       if (g !== lastGroup) { html += `<tr class="daterow"><td colspan="6">${esc(g)}</td></tr>`; lastGroup = g; }
       const url = safeUrl(j.url);
       const extra = [j.season, j.salary, j.sponsorship].filter(Boolean).map(esc).join(' · ');
@@ -124,6 +135,11 @@
     }
     $('#jobsBody').innerHTML = html;
     $('#jobsEmpty').hidden = all.length > 0;
+    $('#jobsEmpty').textContent = ui.view === 'rated' ? 'No rated jobs yet. Click a match score, then Rate with AI.' : 'No jobs match these filters.';
+    $('#ratedCount').textContent = ratedJobs().length;
+    const old = ui.view === 'rated' ? all.filter((j) => !M.rating(j.id)).length : 0;
+    $('#ratedHint').hidden = !old;
+    $('#ratedHint').textContent = old ? `${old} of these were rated with your previous resume; open one and click "Rate with new resume" to update it.` : '';
     $('#matchCount').textContent = all.length ? `${all.length.toLocaleString()} matching` : '';
     $('#more').hidden = all.length <= limit;
     $('#more').textContent = `Show more (${(all.length - limit).toLocaleString()} left)`;
@@ -222,7 +238,9 @@
   $$('.tab').forEach((t) => t.onclick = () => {
     ui.view = t.dataset.view;
     $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
-    $('#view-jobs').hidden = ui.view !== 'jobs';
+    $('#view-jobs').hidden = ui.view !== 'jobs' && ui.view !== 'rated';
+    $('#view-jobs').classList.toggle('rated-view', ui.view === 'rated');
+    renderJobs();
     $('#view-applied').hidden = ui.view !== 'applied';
   });
   let qTimer;

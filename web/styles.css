@@ -191,3 +191,5 @@ tr.current td { background: var(--soft) !important; }
   dialog.panel { width: 100vw; }
   body.panel-open main { margin-right: 0; }
 }
+.rated-view #typeSeg, .rated-view #roleChips, .rated-view #age, .rated-view #sort, .rated-view #minMatch, .rated-view .toggle, .rated-view #resumeHint { display: none !important; }
+.match.stale { opacity: .6; border-style: dashed; }

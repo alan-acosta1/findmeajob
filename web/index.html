@@ -197,6 +197,7 @@
     </details>
     <div class="actions">
       <button type="button" class="btn ghost" id="resumeClear">Remove resume</button>
+      <button type="button" class="btn ghost" id="resumePdf" title="Preview this text in a clean resume layout and save it as a PDF">PDF…</button>
       <span class="spacer"></span>
       <button type="button" class="btn ghost" id="resumeCancel">Cancel</button>
       <button type="submit" class="btn primary">Save</button>
@@ -224,8 +225,20 @@
   </form>
 </dialog>
 
+<!-- Resume PDF preview -->
+<dialog id="pdfDialog" class="pdf">
+  <div class="pdfbar">
+    <div><b>PDF preview</b><br><span class="muted small">Click <b>Save as PDF</b>, then pick <b>Save as PDF</b> as the destination in the print window. If you see a date or URL at the page edges, turn off <b>Headers and footers</b> under More settings. Need a fix? Edit the text in the Result box, then open the preview again.</span></div>
+    <span class="spacer"></span>
+    <button type="button" class="btn primary" id="pdfPrint">Save as PDF</button>
+    <button type="button" class="btn ghost" id="pdfClose">Close</button>
+  </div>
+  <iframe id="pdfFrame" title="Resume preview"></iframe>
+</dialog>
+
 <div class="toast" id="toast" hidden></div>
 <script src="match.js"></script>
+<script src="resume-pdf.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

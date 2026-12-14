@@ -36,6 +36,10 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
   not found in your resume are dropped. Copy the result or download it as .txt or .md. Each job keeps its own
   tailored version; your saved resume only changes if you click **Make this my main resume** (with undo).
   **Copy for Claude** does the same for free on claude.ai.
+  You can edit the result text, then click **PDF…** to preview it in a clean one-page resume layout (centered name,
+  ruled section headings, bold role lines with dates on the right, bullets) and save it as a PDF through the browser's
+  print window. The text stays real and selectable, so applicant tracking systems can read it. **PDF…** in the Resume
+  box does the same for your saved resume.
 
 ## Setting up Ollama (free local AI ratings)
 1. Install Ollama from https://ollama.com/download (Mac, Windows), or on Linux:

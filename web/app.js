@@ -553,7 +553,7 @@
       m.innerHTML = html; wireTailor(j); return;
     }
     const base = t.base || M.resume.text;
-    const result = M.applyChanges(base, t.changes);
+    const result = t.edited ?? M.applyChanges(base, t.changes);
     const nOk = t.changes.filter((c) => c.ok).length;
     html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ' · <b>made from your previous resume</b>' : ''}</span>
       ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}</div>
@@ -566,8 +566,10 @@
       <ol class="changes">${t.unplaced.map((c) => `<li><div class="before nostrike">${esc(c.before)}</div><div class="after">${esc(c.after)}</div>${c.why ? `<div class="why muted small">${esc(c.why)}</div>` : ''}</li>`).join('')}</ol></details>`;
     if (!t.changes.length && !t.unplaced?.length && t.raw) html += `<details open><summary>What the AI sent back</summary><pre class="raw">${esc(t.raw.slice(0, 20000))}</pre></details>`;
     if (t.consider?.length) html += `<h3>Consider adding <span class="muted small">only if it's true for you</span></h3><div>${skillChips(t.consider, 'no')}</div>`;
-    html += `<h3>Result</h3><textarea id="tResult" rows="18" readonly>${esc(result)}</textarea>
+    html += `<h3>Result <span class="muted small">${t.edited != null ? 'with your edits · <button type="button" class="linkbtn" id="tReset">Undo my edits</button>' : 'you can edit this text before you download it'}</span></h3>
+      <textarea id="tResult" rows="18" spellcheck="true">${esc(result)}</textarea>
       <div class="actions"><button class="btn small" id="tCopyRes">Copy</button>
+        <button class="btn small primary" id="tPdf" title="Preview it in a resume layout, then save as PDF">PDF…</button>
         <button class="btn small" id="tTxt">Download .txt</button><button class="btn small" id="tMd">Download .md</button>
         <span class="spacer"></span>
         <button class="btn small ghost" id="tDel">Delete this version</button>
@@ -590,19 +592,41 @@
     on('tRun', () => runTailor(j));
     if (!t) return;
     $$('#tMain .changes input').forEach((c) => c.onchange = () => {
-      t.changes[+c.dataset.i].ok = c.checked; M.saveTailored(j.id, t); renderTailorMain();
+      const edited = t.edited;
+      t.changes[+c.dataset.i].ok = c.checked; delete t.edited; M.saveTailored(j.id, t); renderTailorMain();
+      if (edited != null) toast('Your text edits were replaced by the updated changes.', () => { t.changes[+c.dataset.i].ok = !c.checked; t.edited = edited; M.saveTailored(j.id, t); renderTailorMain(); });
     });
-    on('tCopyRes', async () => { await copyText(result); toast('Tailored resume copied'); });
-    on('tTxt', () => download(fileName(j, 'txt'), result, 'text/plain'));
-    on('tMd', () => download(fileName(j, 'md'), result, 'text/markdown'));
+    const cur = () => $('#tResult').value;
+    let editTimer;
+    $('#tResult').oninput = () => {
+      clearTimeout(editTimer);
+      editTimer = setTimeout(() => { const had = t.edited != null; t.edited = cur(); M.saveTailored(j.id, t); if (!had) renderTailorMain(); }, 400);
+    };
+    on('tReset', () => { delete t.edited; M.saveTailored(j.id, t); renderTailorMain(); });
+    on('tCopyRes', async () => { await copyText(cur()); toast('Tailored resume copied'); });
+    on('tPdf', () => openPdf(cur(), j));
+    on('tTxt', () => download(fileName(j, 'txt'), cur(), 'text/plain'));
+    on('tMd', () => download(fileName(j, 'md'), cur(), 'text/markdown'));
     on('tDel', () => { M.saveTailored(j.id, null); renderTailor(); toast('Deleted the tailored version', () => { M.saveTailored(j.id, t); renderTailor(); }); });
     on('tMain1', () => {
       const prev = M.resume;
-      M.saveResume(result, `${prev.name || 'resume'} (tailored for ${j.company})`);
+      M.saveResume(cur(), `${prev.name || 'resume'} (tailored for ${j.company})`);
       updateMatchUI(); renderTailor();
       toast('This is now your main resume. Ratings made with the old one are marked (old).', () => { M.saveResume(prev.text, prev.name); updateMatchUI(); renderTailor(); renderJobs(true); });
     });
   }
+  /* PDF: preview the text in a resume layout, then print it to PDF (real text, made in the browser). */
+  const pdlg = $('#pdfDialog');
+  function openPdf(text, j) {
+    const name = window.FMJResumePDF.parse(text).name || 'Resume';
+    const title = `${name} Resume${j ? ` - ${j.company}` : ''}`;
+    $('#pdfFrame').srcdoc = window.FMJResumePDF.html(text, title);
+    pdlg.showModal();
+  }
+  $('#pdfPrint').onclick = () => { const w = $('#pdfFrame').contentWindow; w.focus(); w.print(); };
+  $('#pdfClose').onclick = () => pdlg.close();
+  $('#resumePdf').onclick = () => { const t = $('#resumeText').value.trim(); if (t) openPdf(t); else toast('Add your resume text first.'); };
+
   async function runTailor(j) {
     if (tailorRun) { if (tailorRun.id === j.id) tailorRun.ctl.abort(); else toast('Another job is being tailored. Wait for it to finish.'); return; }
     const run = tailorRun = { id: j.id, ctl: new AbortController() };

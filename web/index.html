@@ -13,6 +13,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="jobs" role="tab">Jobs <span class="count" id="jobsCount">0</span></button>
     <button class="tab" data-view="rated" role="tab" title="Jobs you rated with AI">Rated <span class="count" id="ratedCount">0</span></button>
+    <button class="tab" data-view="tailor" role="tab" title="Tailor your resume to a job you rated">Tailor <span class="count" id="tailorCount">0</span></button>
     <button class="tab" data-view="applied" role="tab">Applied <span class="count" id="appliedCount">0</span></button>
   </nav>
   <div class="updated" id="updated"></div>
@@ -67,6 +68,17 @@
       </table>
       <div class="empty" id="jobsEmpty" hidden>No jobs match these filters.</div>
       <div class="more"><button class="btn" id="more" hidden>Show more</button></div>
+    </div>
+  </section>
+
+  <!-- TAILOR VIEW -->
+  <section id="view-tailor" class="view" hidden>
+    <div class="tailor">
+      <aside class="tlist">
+        <input type="search" id="tq" placeholder="Find a rated job…" autocomplete="off">
+        <div id="tJobs"></div>
+      </aside>
+      <div class="tmain" id="tMain"></div>
     </div>
   </section>
 
@@ -204,6 +216,7 @@
     <div class="actions">
       <a class="btn ghost" id="mOpen" target="_blank" rel="noopener">Open posting ↗</a>
       <span class="spacer"></span>
+      <button type="button" class="btn" id="mTailor" title="Rewrite your resume for this job using the AI's tips">Tailor resume</button>
       <button type="button" class="btn" id="mCopy" title="Free: copies a prompt with your resume and this job, then opens claude.ai">Copy for Claude</button>
       <button type="button" class="btn primary" id="mRate">Rate with AI</button>
       <button type="button" class="btn ghost" id="mClose">Close</button>

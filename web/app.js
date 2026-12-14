@@ -137,6 +137,7 @@
     $('#jobsEmpty').hidden = all.length > 0;
     $('#jobsEmpty').textContent = ui.view === 'rated' ? 'No rated jobs yet. Click a match score, then Rate with AI.' : 'No jobs match these filters.';
     $('#ratedCount').textContent = ratedJobs().length;
+    $('#tailorCount').textContent = tailorJobs().length;
     const old = ui.view === 'rated' ? all.filter((j) => !M.rating(j.id)).length : 0;
     $('#ratedHint').hidden = !old;
     $('#ratedHint').textContent = old ? `${old} of these were rated with your previous resume; open one and click "Rate with new resume" to update it.` : '';
@@ -240,8 +241,9 @@
     $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
     $('#view-jobs').hidden = ui.view !== 'jobs' && ui.view !== 'rated';
     $('#view-jobs').classList.toggle('rated-view', ui.view === 'rated');
-    renderJobs();
     $('#view-applied').hidden = ui.view !== 'applied';
+    $('#view-tailor').hidden = ui.view !== 'tailor';
+    if (ui.view === 'tailor') { if (mdlg.open) mdlg.close(); renderTailor(); } else renderJobs();
   });
   let qTimer;
   $('#q').oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { ui.q = e.target.value; renderJobs(); }, 150); };
@@ -423,6 +425,7 @@
         Or set up free local ratings with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="mSettings">Resume settings</button>.</p>`;
       $('#mSettings').onclick = () => { mdlg.close(); openResume(); $('#aiBox').open = true; };
     } else $('#mAI').innerHTML = '';
+    $('#mTailor').hidden = !r && !M.tailored(j.id);
     $('#mRate').hidden = !M.aiReady();
     if (!ratingRun) $('#mRate').textContent = cur ? 'Re-rate' : old ? 'Rate with new resume' : 'Rate with AI';
     $('#mRate').disabled = !!ratingRun && ratingRun.job !== j;
@@ -492,6 +495,130 @@
   };
 
 
+
+  /* ---------- tailor view ---------- */
+  // Jobs you can tailor for: every rated job, plus any job you already tailored (even if it left the feed).
+  function tailorJobs() {
+    const byId = new Map(feed.jobs.map((j) => [j.id, j]));
+    const ids = new Set([...M.ratedIds(), ...M.tailoredIds()]);
+    return [...ids].map((id) => byId.get(id) || (M.tailored(id) && { id, ...M.tailored(id).job, gone: true })).filter(Boolean)
+      .sort((a, b) => (!!M.tailored(b.id) - !!M.tailored(a.id)) || ((anyRating(b.id)?.score ?? -1) - (anyRating(a.id)?.score ?? -1)));
+  }
+  let tailorId = null, tailorRun = null, tq = '';
+  const tailorJob = () => tailorJobs().find((j) => j.id === tailorId) || null;
+  function openTailor(job) {
+    tailorId = job.id;
+    $$('.tab').find((t) => t.dataset.view === 'tailor').click();
+  }
+  function renderTailor() {
+    const jobs = tailorJobs();
+    if (!tailorId || !jobs.some((j) => j.id === tailorId)) tailorId = jobs[0]?.id || null;
+    const q = tq.toLowerCase();
+    $('#tJobs').innerHTML = jobs.filter((j) => !q || `${j.company} ${j.title}`.toLowerCase().includes(q)).map((j) => {
+      const r = anyRating(j.id), t = M.tailored(j.id);
+      return `<button class="titem${j.id === tailorId ? ' on' : ''}" data-id="${esc(j.id)}">
+        <span class="tco">${esc(j.company)}</span><span class="ttl">${esc(j.title)}</span>
+        <span class="tmeta">${r ? `<span class="match m-${band(r.score)}">AI ${r.score}</span>` : ''}${t ? '<span class="chip yes">tailored</span>' : ''}${j.gone ? '<span class="muted small">no longer listed</span>' : ''}</span>
+      </button>`;
+    }).join('') || '<p class="muted small">No rated jobs yet. Open a job\'s match score and click <b>Rate with AI</b> (or use <b>Copy for Claude</b>). Rated jobs show up here.</p>';
+    $('#tailorCount').textContent = jobs.length;
+    renderTailorMain();
+  }
+  $('#tJobs').onclick = (e) => { const b = e.target.closest('.titem'); if (b) { tailorId = b.dataset.id; renderTailor(); } };
+  $('#tq').oninput = (e) => { tq = e.target.value; renderTailor(); };
+
+  function renderTailorMain() {
+    const m = $('#tMain'), j = tailorJob();
+    if (!M.resume) { m.innerHTML = '<p class="muted">Add your resume first: click <b>Resume</b> at the top.</p>'; return; }
+    if (!j) { m.innerHTML = ''; return; }
+    const r = anyRating(j.id), t = M.tailored(j.id), running = tailorRun && tailorRun.id === j.id;
+    const stale = t && t.resume !== M.resumeHash();
+    const url = safeUrl(j.url);
+    let html = `<div class="thead"><div><h2>${esc(j.company)}: ${esc(j.title)}</h2>
+      <p class="muted small">${r ? `AI rating ${r.score}: ${esc(r.verdict)}` : 'Not rated yet. Tailoring works better after a rating, since it uses the rating\'s tips.'}</p></div>
+      <div class="tbtns">${url ? `<a class="btn ghost small" href="${esc(url)}" target="_blank" rel="noopener">Posting ↗</a>` : ''}
+        <button class="btn small" id="tCopy" title="Free: copies a prompt with your resume, this job and the rating's tips, then opens claude.ai">Copy for Claude</button>
+        ${M.aiReady() ? `<button class="btn small${t && !stale ? '' : ' primary'}" id="tRun">${running ? 'Tailoring… (click to cancel)' : t ? (stale ? 'Tailor your new resume' : 'Re-tailor') : 'Tailor with AI'}</button>` : ''}
+      </div></div>`;
+    if (r?.tips?.length) html += `<details class="ttips"><summary>The rating's tips this uses</summary><ul class="tips">${r.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
+    if (!M.aiReady()) html += `<p class="muted small">To tailor here, set up free local AI with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="tSettings">Resume settings</button>. Or use <b>Copy for Claude</b> for free.</p>`;
+    html += `<p class="muted small guard">The AI may only reword, reorder and emphasize what your resume already says. It must not add skills, jobs or numbers. Check every change before you use it. Your saved resume stays the same unless you click <b>Make this my main resume</b>.</p>`;
+    if (!t) {
+      html += running ? '<p class="muted">Working on it. Local models can take a minute or two.</p>' : '<p class="muted">No tailored version for this job yet.</p>';
+      m.innerHTML = html; wireTailor(j); return;
+    }
+    const base = t.base || M.resume.text;
+    const result = M.applyChanges(base, t.changes);
+    const nOk = t.changes.filter((c) => c.ok).length;
+    html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ' · <b>made from your previous resume</b>' : ''}</span>
+      ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}</div>
+      <h3>Changes <span class="muted small">${nOk} of ${t.changes.length} accepted${t.skipped ? ` · ${t.skipped} skipped because the AI quoted text that isn't in your resume` : ''}</span></h3>
+      <ol class="changes">${t.changes.map((c, i) => `<li class="${c.ok ? '' : 'off'}">
+        <label class="accept"><input type="checkbox" data-i="${i}" ${c.ok ? 'checked' : ''}> Accept</label>
+        <div class="before">${esc(c.before)}</div><div class="after">${esc(c.after)}</div>
+        ${c.why ? `<div class="why muted small">${esc(c.why)}</div>` : ''}</li>`).join('') || '<li class="muted">The AI suggested no changes it could place in your resume. Try Re-tailor.</li>'}</ol>`;
+    if (t.consider?.length) html += `<h3>Consider adding <span class="muted small">only if it's true for you</span></h3><div>${skillChips(t.consider, 'no')}</div>`;
+    html += `<h3>Result</h3><textarea id="tResult" rows="18" readonly>${esc(result)}</textarea>
+      <div class="actions"><button class="btn small" id="tCopyRes">Copy</button>
+        <button class="btn small" id="tTxt">Download .txt</button><button class="btn small" id="tMd">Download .md</button>
+        <span class="spacer"></span>
+        <button class="btn small ghost" id="tDel">Delete this version</button>
+        <button class="btn small primary" id="tMain1" title="Replace your saved resume with this version">Make this my main resume</button></div>`;
+    m.innerHTML = html; wireTailor(j, t, result);
+  }
+  const fileName = (j, ext) => `resume-${String(j.company || 'job').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.${ext}`;
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  }
+  function wireTailor(j, t, result) {
+    const on = (id, f) => { const el = $('#' + id); if (el) el.onclick = f; };
+    on('tSettings', () => { openResume(); $('#aiBox').open = true; });
+    on('tCopy', async () => {
+      await copyText(M.tailorCopyPrompt(j, j.gone ? '' : await M.description(j)));
+      toast('Prompt copied. Paste it into the claude.ai tab.');
+      window.open('https://claude.ai/new', '_blank', 'noopener');
+    });
+    on('tRun', () => runTailor(j));
+    if (!t) return;
+    $$('#tMain .changes input').forEach((c) => c.onchange = () => {
+      t.changes[+c.dataset.i].ok = c.checked; M.saveTailored(j.id, t); renderTailorMain();
+    });
+    on('tCopyRes', async () => { await copyText(result); toast('Tailored resume copied'); });
+    on('tTxt', () => download(fileName(j, 'txt'), result, 'text/plain'));
+    on('tMd', () => download(fileName(j, 'md'), result, 'text/markdown'));
+    on('tDel', () => { M.saveTailored(j.id, null); renderTailor(); toast('Deleted the tailored version', () => { M.saveTailored(j.id, t); renderTailor(); }); });
+    on('tMain1', () => {
+      const prev = M.resume;
+      M.saveResume(result, `${prev.name || 'resume'} (tailored for ${j.company})`);
+      updateMatchUI(); renderTailor();
+      toast('This is now your main resume. Ratings made with the old one are marked (old).', () => { M.saveResume(prev.text, prev.name); updateMatchUI(); renderTailor(); renderJobs(true); });
+    });
+  }
+  async function runTailor(j) {
+    if (tailorRun) { if (tailorRun.id === j.id) tailorRun.ctl.abort(); else toast('Another job is being tailored. Wait for it to finish.'); return; }
+    const run = tailorRun = { id: j.id, ctl: new AbortController() };
+    const started = Date.now();
+    let n = 0;
+    const tick = (k) => {
+      if (k) n = k;
+      const b = $('#tRun');
+      if (b && tailorId === j.id) b.textContent = `Tailoring… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (click to cancel)`;
+    };
+    renderTailorMain(); tick();
+    const timer = setInterval(tick, 1000);
+    try {
+      const t = await M.tailor(j, j.gone ? '' : await M.description(j), { signal: run.ctl.signal, onProgress: tick });
+      toast(`Tailored for ${j.company}: ${t.changes.length} change${t.changes.length === 1 ? '' : 's'} to review`);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      clearInterval(timer); tailorRun = null;
+      if (ui.view === 'tailor') renderTailor();
+    }
+  }
+  $('#mTailor').onclick = () => openTailor(matchJob);
+
   /* ---------- toast ---------- */
   let toastTimer;
   function toast(msg, undo) {
@@ -507,6 +634,7 @@
     if (e.key === STORE_KEY) { db = load(); render(); }
     if (e.key === M.RESUME_KEY) { M.loadResume(); updateMatchUI(); renderJobs(true); }
     if (e.key === M.AI_KEY) { M.reloadAI(); renderJobs(true); }
+    if (ui.view === 'tailor' && [M.RESUME_KEY, M.AI_KEY, 'findmeajob.tailored'].includes(e.key)) renderTailor();
   });
   // Refresh the feed every 30 minutes while the page is open.
   setInterval(loadFeed, 30 * 60 * 1000);

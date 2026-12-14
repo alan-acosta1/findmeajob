@@ -197,7 +197,8 @@ window.FMJMatch = (() => {
   const SYSTEM = 'You are a concise, candid career coach who screens resumes for software, AI/ML and data roles.';
   const userPrompt = (job, desc) => `${INSTRUCTIONS}\n\n<job>\n${jobBlock(job, desc)}\n</job>\n\n<resume>\n${resume.text.slice(0, RESUME_CHARS)}\n</resume>`;
 
-  async function callClaude(job, desc) {
+  /** req: { system, user, schema, maxTokens } -> { text, by, tokens, cost } */
+  async function callClaude(req) {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -208,11 +209,11 @@ window.FMJMatch = (() => {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1200,
-        thinking: { type: 'disabled' },            // cheapest: no reasoning tokens for a short rating
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-        system: SYSTEM,
-        messages: [{ role: 'user', content: userPrompt(job, desc) }],
+        max_tokens: req.maxTokens || 1200,
+        thinking: { type: 'disabled' },            // cheapest: no reasoning tokens
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
+        system: req.system,
+        messages: [{ role: 'user', content: req.user }],
       }),
     });
     const body = await r.json().catch(() => ({}));
@@ -221,7 +222,8 @@ window.FMJMatch = (() => {
       if (r.status === 429) throw new Error('Rate limited by the API. Try again in a minute.');
       throw new Error(body?.error?.message || `HTTP ${r.status}`);
     }
-    if (body.stop_reason === 'refusal') throw new Error('Claude declined to rate this one.');
+    if (body.stop_reason === 'refusal') throw new Error('Claude declined this one.');
+    if (body.stop_reason === 'max_tokens') throw new Error('The answer was cut off. Try again.');
     const u = body.usage || {};
     return {
       text: (body.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''),
@@ -232,7 +234,7 @@ window.FMJMatch = (() => {
 
   const ollamaHelp = () => `Couldn't reach Ollama at ${ai.ollamaUrl}. Make sure it's running and allows this site (see "How to set up Ollama" in Resume settings).`;
   const OLLAMA_TIMEOUT = 600000;  // ms; thinking models on a laptop can take several minutes
-  async function callOllama(job, desc, { signal, onProgress } = {}) {
+  async function callOllama(req, { signal, onProgress } = {}) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort('timeout'), OLLAMA_TIMEOUT);
     signal?.addEventListener('abort', () => ctl.abort('cancel'));
@@ -240,9 +242,9 @@ window.FMJMatch = (() => {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: ai.ollamaModel, stream: true, format: SCHEMA,
-        options: { temperature: 0, num_ctx: 8192 },
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${userPrompt(job, desc)}\n\nAnswer only with JSON.` }],
+        model: ai.ollamaModel, stream: true, format: req.schema,
+        options: { temperature: 0, num_ctx: req.numCtx || 8192 },
+        messages: [{ role: 'system', content: req.system }, { role: 'user', content: `${req.user}\n\nAnswer only with JSON.` }],
       }),
     });
     try {
@@ -275,7 +277,7 @@ window.FMJMatch = (() => {
       return { text, by: `Ollama ${ai.ollamaModel}`, tokens: (last.prompt_eval_count || 0) + (last.eval_count || 0), cost: 0 };
     } catch (e) {
       if (ctl.signal.aborted) {
-        throw new Error(ctl.signal.reason === 'cancel' ? 'Rating canceled.'
+        throw new Error(ctl.signal.reason === 'cancel' ? 'Canceled.'
           : `Ollama took longer than ${OLLAMA_TIMEOUT / 60000} minutes. Close other apps or try a smaller model.`);
       }
       throw e;
@@ -299,9 +301,8 @@ window.FMJMatch = (() => {
     if (!opts.force && rating(job.id)) return rating(job.id);   // saved: same job, same resume
     if (!resume) throw new Error('Add your resume first.');
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
-    const got = ai.provider === 'ollama' ? await callOllama(job, desc, opts) : await callClaude(job, desc);
-    let out;
-    try { out = JSON.parse(got.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Got an unreadable answer. Try again.'); }
+    const got = await callAI({ system: SYSTEM, user: userPrompt(job, desc), schema: SCHEMA }, opts);
+    const out = parseJSON(got.text);
     const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map(String);
     const res = {
       score: Math.max(0, Math.min(100, Math.round(+out.score || 0))), verdict: String(out.verdict || ''),
@@ -312,11 +313,85 @@ window.FMJMatch = (() => {
     ai.ratings[job.id] = res; saveAI();
     return res;
   }
+  const callAI = (req, opts) => (ai.provider === 'ollama' ? callOllama(req, opts) : callClaude(req));
+  function parseJSON(text) {
+    try { return JSON.parse(text.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); }
+    catch { throw new Error('Got an unreadable answer. Try again.'); }
+  }
+
+  /* ---------- tailor the resume for one job ---------- */
+  const TAILOR_KEY = 'findmeajob.tailored';  // { [jobId]: { resume, base, at, by, summary, changes: [{ before, after, why, ok }], consider: [] } }
+  const TAILOR_SYSTEM = 'You are a careful resume editor for early-career software, AI/ML and data candidates. You never invent facts.';
+  const TAILOR_RULES = [
+    'Suggest edits that tailor this resume to the job. Rules:',
+    '- Only rephrase, reorder or emphasize what the resume already says. Never invent skills, tools, employers, titles, dates, degrees, numbers, metrics or results.',
+    '- Each "before" must be copied exactly, character for character, from the resume: one full line or bullet.',
+    '- Each "after" must state the same facts as its "before", worded to match the job (use the job\'s keywords only where the resume already supports them).',
+    '- Make 3 to 8 changes, most important first. Keep bullets concise and start them with strong verbs.',
+    '- Skills or experience the job wants that the resume does not show go in consider_adding, to add only if true. Do not put them in the edits.',
+  ].join('\n');
+  const TAILOR_SCHEMA = {
+    type: 'object', additionalProperties: false, required: ['summary', 'changes', 'consider_adding'],
+    properties: {
+      summary: { type: 'string', description: 'One or two sentences on how the edits target this job' },
+      changes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['before', 'after', 'why'],
+        properties: { before: { type: 'string' }, after: { type: 'string' }, why: { type: 'string', description: 'A few words' } } } },
+      consider_adding: { type: 'array', items: { type: 'string' }, description: 'Up to 6 items, a few words each' },
+    },
+  };
+  const tailorUser = (job, desc) => {
+    const r = rating(job.id) || oldRating(job.id);
+    return `${TAILOR_RULES}\n\n<job>\n${jobBlock(job, desc)}\n</job>\n\n` +
+      (r ? `<earlier_review>\nScore ${r.score}. ${r.verdict}\nMissing: ${r.missing.join('; ')}\nTips: ${r.tips.join(' | ')}\n</earlier_review>\n\n` : '') +
+      `<resume>\n${resume.text.slice(0, RESUME_CHARS)}\n</resume>`;
+  };
+  const tailorCopyPrompt = (job, desc) => `${tailorUser(job, desc)}\n\nShow each edit as BEFORE / AFTER / WHY, then the full tailored resume, then a "Consider adding (only if true)" list.`;
+  function loadTailored() { try { return JSON.parse(localStorage.getItem(TAILOR_KEY)) || {}; } catch { return {}; } }
+  const tailored = (id) => loadTailored()[id] || null;
+  function saveTailored(id, t) { const all = loadTailored(); if (t) all[id] = t; else delete all[id]; localStorage.setItem(TAILOR_KEY, JSON.stringify(all)); }
+
+  // Find a "before" in the resume even if spacing or bullet characters differ slightly.
+  const esc_re = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function locate(text, before) {
+    const b = before.trim().replace(/^[•\-*·]\s*/, '');
+    if (!b) return null;
+    const i = text.indexOf(b);
+    if (i >= 0) return [i, i + b.length];
+    const m = new RegExp(b.split(/\s+/).map(esc_re).join('\\s+')).exec(text);
+    return m ? [m.index, m.index + m[0].length] : null;
+  }
+  /** Resume text with the accepted changes applied. */
+  function applyChanges(text, changes) {
+    for (const c of changes) {
+      if (!c.ok) continue;
+      const at = locate(text, c.before);
+      if (at) text = text.slice(0, at[0]) + c.after.trim().replace(/^[•\-*·]\s*/, '') + text.slice(at[1]);
+    }
+    return text;
+  }
+
+  async function tailor(job, desc, opts = {}) {
+    if (!resume) throw new Error('Add your resume first.');
+    if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
+    const got = await callAI({ system: TAILOR_SYSTEM, user: tailorUser(job, desc), schema: TAILOR_SCHEMA, maxTokens: 3000, numCtx: 12288 }, opts);
+    const out = parseJSON(got.text);
+    const all = (Array.isArray(out.changes) ? out.changes : []).map((c) => ({
+      before: String(c.before || ''), after: String(c.after || ''), why: String(c.why || ''), ok: true,
+    })).filter((c) => c.before.trim() && c.after.trim() && c.before.trim() !== c.after.trim());
+    const changes = all.filter((c) => locate(resume.text, c.before));  // only edits to text that is really there
+    const t = {
+      resume: resumeHash(), base: resume.text, job: { company: job.company, title: job.title, url: job.url, location: job.location }, at: new Date().toISOString(), by: got.by, summary: String(out.summary || ''), changes,
+      skipped: all.length - changes.length, consider: (out.consider_adding || []).slice(0, 6).map(String), cost: got.cost,
+    };
+    saveTailored(job.id, t);
+    return t;
+  }
+
   const spent = () => Object.values(ai.ratings).reduce((s, r) => s + (r.cost || 0), 0);
 
   return {
     loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
-    score, description, copyPrompt, rate, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
+    score, description, copyPrompt, rate, tailor, tailored, saveTailored, applyChanges, tailorCopyPrompt, tailoredIds: () => Object.keys(loadTailored()), resumeHash, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
   };

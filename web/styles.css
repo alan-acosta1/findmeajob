@@ -193,3 +193,34 @@ tr.current td { background: var(--soft) !important; }
 }
 .rated-view #typeSeg, .rated-view #roleChips, .rated-view #age, .rated-view #sort, .rated-view #minMatch, .rated-view .toggle, .rated-view #resumeHint { display: none !important; }
 .match.stale { opacity: .6; border-style: dashed; }
+
+/* Tailor view */
+.tailor { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.tlist { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 90px); overflow: auto; }
+.tlist input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.titem { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; }
+.titem.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.titem .tco { font-weight: 600; }
+.titem .ttl { font-size: 13px; color: var(--muted); }
+.titem .tmeta { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.titem .match { margin-left: 0; }
+.tmain { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; min-height: 300px; }
+.tmain h2 { margin: 0 0 4px; font-size: 18px; }
+.tmain h3 { margin: 20px 0 8px; font-size: 15px; }
+.thead { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; }
+.tbtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ttips { margin: 10px 0; font-size: 13px; }
+.ttips summary { cursor: pointer; color: var(--muted); }
+.guard { border-left: 3px solid var(--amber); padding: 4px 10px; }
+.tsum p { margin: 6px 0 0; }
+.changes { padding-left: 22px; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.changes li { overflow-wrap: anywhere; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.changes li.off { opacity: .55; }
+.changes .accept { float: right; display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }
+.changes .before { color: var(--red); text-decoration: line-through; font-size: 13px; margin-right: 90px; }
+.changes .after { color: var(--green); margin-top: 4px; }
+.changes li.off .after { text-decoration: line-through; color: var(--muted); }
+.changes li.off .before { text-decoration: none; color: var(--ink); }
+.changes .why { margin-top: 4px; }
+#tResult { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.45; }
+@media (max-width: 900px) { .tailor { grid-template-columns: minmax(0, 1fr); } .tmain { padding: 14px; } .tlist { position: static; max-height: 260px; } .thead { flex-direction: column; } }

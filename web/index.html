@@ -12,6 +12,7 @@
   <div class="brand">findmeajob</div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="jobs" role="tab">Jobs <span class="count" id="jobsCount">0</span></button>
+    <button class="tab" data-view="rated" role="tab" title="Jobs you rated with AI">Rated <span class="count" id="ratedCount">0</span></button>
     <button class="tab" data-view="applied" role="tab">Applied <span class="count" id="appliedCount">0</span></button>
   </nav>
   <div class="updated" id="updated"></div>
@@ -55,6 +56,7 @@
       <span class="muted" id="matchCount"></span>
     </div>
     <div class="notice" id="feedNotice" hidden></div>
+    <div class="hint" id="ratedHint" hidden></div>
     <div class="hint" id="resumeHint" hidden>Add your resume to see how well each job matches you. <button class="linkbtn strong" id="resumeHintBtn">Add resume</button></div>
     <div class="tablewrap">
       <table class="jobs">

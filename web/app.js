@@ -104,7 +104,7 @@
       ? `Keyword match with the posting. You have: ${[...k.matched, ...k.partial.map(([s]) => s + ' (related)')].join(', ') || 'none'}. Missing: ${k.missing.join(', ') || 'none'}.`
       : `Estimated from the job title (no description available). Click for details.`;
     return `<button class="match m-${band(k.score)}" data-act="match" title="${esc(tip)}">${k.basis === 'title' ? '~' : ''}${k.score}% match</button>` +
-      (r ? `<button class="match ai m-${band(r.score)}${stale ? ' stale' : ''}" data-act="match" title="${esc(`${stale ? 'Rated with your previous resume. ' : ''}AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}${stale ? ' (old)' : ''}</button>` : '');
+      (r ? `<button class="match ai m-${band(r.score)}${stale ? ' stale' : ''}" data-act="match" title="${esc(`${stale ? `Rated with ${r.resumeName ? `"${r.resumeName}"` : 'another resume'}. ` : ''}AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}${stale ? ' (old)' : ''}</button>` : '');
   }
 
   const PAGE = 150;
@@ -326,7 +326,17 @@
     $('#resumeBtn').classList.toggle('primary', !has);
     $('#sort').hidden = $('#minMatch').hidden = !has;
     $('#resumeHint').hidden = has || !feed.jobs.length;
+    const list = M.resumes(), q = $('#resumeQuick');
+    q.hidden = list.length < 2;
+    q.innerHTML = list.map((r) => `<option value="${esc(r.id)}"${r.active ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
   }
+  // Switching the active resume rescores every job; ratings and tailored versions made with it come back.
+  function afterResumeSwitch() {
+    updateMatchUI(); renderJobs(true);
+    if (ui.view === 'tailor') renderTailor();
+    if (mdlg.open && matchJob) renderMatch();
+  }
+  $('#resumeQuick').onchange = (e) => { M.useResume(e.target.value); afterResumeSwitch(); toast(`Scoring jobs against "${M.resume.name}"`); };
   $('#sort').onchange = (e) => { ui.sort = e.target.value; renderJobs(); };
   $('#minMatch').onchange = (e) => { ui.minMatch = +e.target.value; renderJobs(); };
 
@@ -344,11 +354,29 @@
     $$('#provider button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
     $$('#resumeDialog .pbox').forEach((b) => (b.hidden = b.dataset.for !== p));
   }
-  function openResume() {
+  let editId = null;  // resume being edited in the dialog; null = a new one
+  function fillResumePick() {
+    const list = M.resumes();
+    $('#rPick').innerHTML = list.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}${r.active ? ' (active)' : ''}${r.fromJob ? ' · tailored' : ''}</option>`).join('') +
+      (editId === null ? '<option value="" selected>New resume</option>' : '');
+    if (editId) $('#rPick').value = editId;
+    $('#rPick').closest('label').hidden = !list.length;
+    $('#rNew').hidden = !list.length;
+    $('#resumeClear').hidden = !editId;
+  }
+  function editResume(id) {
+    editId = id;
+    const r = M.resumes().find((x) => x.id === id);
+    $('#resumeText').value = r?.text || ''; $('#rName').value = r?.name || '';
+    delete $('#resumeText').dataset.name; $('#resumeFile').value = '';
+    fillResumePick(); showResumeSkills();
+  }
+  $('#rPick').onchange = (e) => editResume(e.target.value || null);
+  $('#rNew').onclick = () => { editResume(null); $('#rName').focus(); };
+  function openResume(id) {
     M.reloadAI();
     const st = M.settings();
-    $('#resumeText').value = M.resume?.text || '';
-    $('#resumeFile').value = '';
+    editResume((typeof id === 'string' && id) || M.resumes().find((r) => r.active)?.id || null);
     $('#apiKey').value = st.apiKey;
     $('#ollamaUrl').value = st.ollamaUrl;
     $('#ollamaModel').value = st.ollamaModel;
@@ -357,8 +385,6 @@
     setProvider(st.provider);
     $('#aiBox').open = st.provider !== 'none';
     $('#aiSpent').textContent = M.ratedCount ? `${M.ratedCount} job${M.ratedCount === 1 ? '' : 's'} rated so far${M.spent() ? `, about $${M.spent().toFixed(3)} spent on Claude` : ''}.` : '';
-    $('#resumeClear').hidden = !M.resume;
-    showResumeSkills();
     rdlg.showModal();
   }
   $('#resumeBtn').onclick = openResume;
@@ -374,6 +400,7 @@
       const text = await M.readFile(f);
       if (!text) throw new Error('empty');
       $('#resumeText').value = text; $('#resumeText').dataset.name = f.name;
+      if (!$('#rName').value.trim()) $('#rName').value = f.name.replace(/\.(pdf|txt|md)$/i, '');
     } catch (err) {
       console.error(err);
       toast("Couldn't read that file. Try pasting the text instead.");
@@ -390,17 +417,24 @@
   $('#resumeForm').addEventListener('submit', (e) => {
     e.preventDefault();
     M.setSettings(aiFields());
-    const had = !!M.resume;
-    const r = M.saveResume($('#resumeText').value, $('#resumeText').dataset.name || M.resume?.name);
+    const had = !!M.resume, text = $('#resumeText').value, name = $('#rName').value.trim() || $('#resumeText').dataset.name || '';
+    let r = null;
+    if (text.trim()) {
+      if (editId) { M.updateResume(editId, { name, text }); r = M.useResume(editId); }
+      else { M.addResume(name || `Resume ${M.resumes().length + 1}`, text, { use: true }); r = M.resume; }
+    }
     rdlg.close();
     if (r && !had) { ui.sort = 'match'; $('#sort').value = 'match'; }
-    updateMatchUI(); renderJobs();
-    toast(r ? `Saved. ${r.skills.size} skills found; jobs are scored against them.` : 'Saved');
+    afterResumeSwitch();
+    toast(r ? `Saved "${r.name}". ${r.skills.size} skills found; jobs are scored against it.` : 'Saved');
   });
   $('#resumeClear').onclick = () => {
-    M.clearResume(); rdlg.close();
-    ui.sort = 'new'; ui.minMatch = 0; $('#sort').value = 'new'; $('#minMatch').value = '0';
-    updateMatchUI(); renderJobs(); toast('Resume removed from this browser');
+    const gone = M.resumes().find((x) => x.id === editId); if (!gone) return;
+    const wasActive = gone.active;
+    M.deleteResume(editId); rdlg.close();
+    if (!M.resume) { ui.sort = 'new'; ui.minMatch = 0; $('#sort').value = 'new'; $('#minMatch').value = '0'; }
+    afterResumeSwitch();
+    toast(`Deleted "${gone.name}"`, () => { const { id, active, ...rest } = gone; M.addResume(gone.name, gone.text, { ...rest, use: wasActive }); afterResumeSwitch(); });
   };
 
   const mdlg = $('#matchDialog');
@@ -416,7 +450,7 @@
       ${k.missingPref.length ? `<div class="small">Nice to have or common for this role: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
     if (r) {
       $('#mAI').innerHTML = `<div class="mhead"><span class="big m-${band(r.score)}">${r.score}</span>
-        <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}${old ? ' · <b>made with your previous resume</b>' : ' · saved'}</span><br>${esc(r.verdict)}</span></div>
+        <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}${old ? ` · <b>made with ${r.resumeName || M.resumeNameFor(r.resume) ? `"${esc(r.resumeName || M.resumeNameFor(r.resume))}"` : 'a different resume'}</b>` : ` · saved${M.resumes().length > 1 ? ` for "${esc(M.resume.name)}"` : ''}`}</span><br>${esc(r.verdict)}</span></div>
         ${r.matched.length ? `<div class="small">Matches: ${skillChips(r.matched, 'yes')}</div>` : ''}
         ${r.missing.length ? `<div class="small">Missing: ${skillChips(r.missing, 'no')}</div>` : ''}
         ${r.tips.length ? `<ul class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
@@ -533,7 +567,8 @@
     if (!M.resume) { m.innerHTML = '<p class="muted">Add your resume first: click <b>Resume</b> at the top.</p>'; return; }
     if (!j) { m.innerHTML = ''; return; }
     const r = anyRating(j.id), t = M.tailored(j.id), running = tailorRun && tailorRun.id === j.id;
-    const stale = t && t.resume !== M.resumeHash();
+    const activeFrom = M.resumes().find((x) => x.active)?.fromJob;
+    const stale = t && t.resume !== M.resumeHash() && activeFrom?.id !== j.id;  // using the version saved from this job isn't "stale"
     const url = safeUrl(j.url);
     let html = `<div class="thead"><div><h2>${esc(j.company)}: ${esc(j.title)}</h2>
       <p class="muted small">${r ? `AI rating ${r.score}: ${esc(r.verdict)}` : 'Not rated yet. Tailoring works better after a rating, since it uses the rating\'s tips.'}</p></div>
@@ -543,7 +578,7 @@
     if (r?.tips?.length) html += `<details class="ttips"><summary>The rating's tips this uses</summary><ul class="tips">${r.tips.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
     if (!M.aiReady()) html += `<p class="muted small">To tailor here, set up free local AI with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="tSettings">Resume settings</button>. Or use <b>Copy for Claude</b> for free.</p>`;
     html += `<p class="muted small guard">The AI may only reword, reorder and emphasize what your resume already says. It must not add skills, jobs or numbers. Check every change before you use it. Your saved resume stays the same unless you click <b>Make this my main resume</b>.</p>`;
-    const runLabel = t ? (stale ? 'Tailor your new resume' : 'Re-tailor from scratch') : 'Tailor with AI';
+    const runLabel = t ? (stale ? `Tailor "${esc(M.resume.name || 'this resume')}"` : 'Re-tailor from scratch') : 'Tailor with AI';
     html += `<div class="steer">
       <label for="tIns"><b>Instructions for the AI</b> <span class="muted small">optional, saved for this job</span></label>
       <textarea id="tIns" rows="3" placeholder="e.g. Emphasize the robotics capstone and computer vision. Keep bullets short. Don't change Education.">${esc(M.tailorNote(j.id))}</textarea>
@@ -564,7 +599,7 @@
     const base = t.base || M.resume.text;
     const result = t.edited ?? M.applyChanges(base, t.changes);
     const nOk = t.changes.filter((c) => c.ok).length;
-    html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ' · <b>made from your previous resume</b>' : ''}</span>
+    html += `<div class="tsum"><b>Tailored version</b> <span class="muted small">by ${esc(t.by || 'AI')}, ${esc(fmtDay(t.at.slice(0, 10)))}${stale ? ` · <b>made from ${t.resumeName || M.resumeNameFor(t.resume) ? `"${esc(t.resumeName || M.resumeNameFor(t.resume))}"` : 'a different resume'}</b>` : ''}</span>
       ${t.refined ? ' <span class="chip">refined</span>' : ''}${t.prev ? ' <button type="button" class="linkbtn" id="tUndoRefine">Undo this refine</button>' : ''}
       ${t.instructions ? `<p class="muted small">Your instructions: ${esc(t.instructions)}</p>` : ''}
       ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}</div>
@@ -584,7 +619,8 @@
         <button class="btn small" id="tTxt">Download .txt</button><button class="btn small" id="tMd">Download .md</button>
         <span class="spacer"></span>
         <button class="btn small ghost" id="tDel">Delete this version</button>
-        <button class="btn small primary" id="tMain1" title="Replace your saved resume with this version">Make this my main resume</button></div>`;
+        <button class="btn small" id="tSaveLib" title="Keep this version in your resumes, next to your others">Save to my resumes</button>
+        <button class="btn small primary" id="tUseLib" title="Save it to your resumes and score jobs against it">Save and use it</button></div>`;
     m.innerHTML = html; wireTailor(j, t, result);
   }
   const fileName = (j, ext) => `resume-${String(j.company || 'job').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.${ext}`;
@@ -625,12 +661,24 @@
     on('tTxt', () => download(fileName(j, 'txt'), cur(), 'text/plain'));
     on('tMd', () => download(fileName(j, 'md'), cur(), 'text/markdown'));
     on('tDel', () => { M.saveTailored(j.id, null); renderTailor(); toast('Deleted the tailored version', () => { M.saveTailored(j.id, t); renderTailor(); }); });
-    on('tMain1', () => {
-      const prev = M.resume;
-      M.saveResume(cur(), `${prev.name || 'resume'} (tailored for ${j.company})`);
-      updateMatchUI(); renderTailor();
-      toast('This is now your main resume. Ratings made with the old one are marked (old).', () => { M.saveResume(prev.text, prev.name); updateMatchUI(); renderTailor(); renderJobs(true); });
-    });
+    const toLib = (use) => {
+      const prevActive = M.resumes().find((r) => r.active)?.id;
+      const existing = M.findResumeByText(cur());
+      if (existing) {  // already in your resumes: don't make a copy
+        if (use) { M.useResume(existing); afterResumeSwitch(); }
+        toast(use ? 'Now using this version. Switch back any time at the top.' : 'This version is already in your resumes',
+          use && prevActive !== existing ? () => { M.useResume(prevActive); afterResumeSwitch(); } : null);
+        return;
+      }
+      const taken = new Set(M.resumes().map((r) => r.name));
+      let name = `Tailored: ${j.company}`; for (let k = 2; taken.has(name); k++) name = `Tailored: ${j.company} (${k})`;
+      const id = M.addResume(name, cur(), { fromJob: { id: j.id, company: j.company, title: j.title }, use });
+      afterResumeSwitch();
+      toast(use ? `Saved and now using "${name}". Switch back any time at the top.` : `Saved as "${name}" in your resumes`,
+        () => { M.deleteResume(id); if (prevActive) M.useResume(prevActive); afterResumeSwitch(); });
+    };
+    on('tSaveLib', () => toLib(false));
+    on('tUseLib', () => toLib(true));
   }
   /* PDF: preview the text in a resume layout, then print it to PDF (real text, made in the browser). */
   const pdlg = $('#pdfDialog');
@@ -689,7 +737,7 @@
   // Keep tabs in sync if the tracker is open in two windows.
   window.addEventListener('storage', (e) => {
     if (e.key === STORE_KEY) { db = load(); render(); }
-    if (e.key === M.RESUME_KEY) { M.loadResume(); updateMatchUI(); renderJobs(true); }
+    if (e.key === M.RESUME_KEY || e.key === M.LIB_KEY) { M.loadResume(); afterResumeSwitch(); }
     if (e.key === M.AI_KEY) { M.reloadAI(); renderJobs(true); }
     if (ui.view === 'tailor' && [M.RESUME_KEY, M.AI_KEY, 'findmeajob.tailored'].includes(e.key)) renderTailor();
   });

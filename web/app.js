@@ -43,6 +43,7 @@
   let feed = { generated_at: null, jobs: [] };
   const ui = { view: 'jobs', type: 'all', roles: new Set(['swe', 'ai_ml']), q: '', age: 0, showHidden: false, aq: '', status: '', sort: 'new', minMatch: 0 };
   const M = window.FMJMatch;
+  let panelJobId = null;  // job shown in the side panel, highlighted in the list
 
   const appliedJobIds = () => new Set(db.applications.map((a) => a.job_id).filter(Boolean));
 
@@ -109,7 +110,7 @@
       const url = safeUrl(j.url);
       const extra = [j.season, j.salary, j.sponsorship].filter(Boolean).map(esc).join(' · ');
       const isHidden = hidden.has(j.id);
-      html += `<tr data-id="${esc(j.id)}" class="${isHidden ? 'hiddenjob' : ''}">
+      html += `<tr data-id="${esc(j.id)}" class="${isHidden ? 'hiddenjob' : ''}${panelJobId === j.id ? ' current' : ''}">
         <td class="age">${esc(ageLabel(j.date_posted))}${daysAgo(j.date_posted) <= 1 ? '<span class="new">NEW</span>' : ''}</td>
         <td class="co">${esc(j.company)}</td>
         <td><div class="title">${esc(j.title)}${matchBadge(j)}</div><div class="sub">${esc(ROLE_LABEL[j.role_category] || 'Other')}${extra ? ' · ' + extra : ''}</div></td>
@@ -384,17 +385,18 @@
 
   const mdlg = $('#matchDialog');
   let matchJob = null;
+  new MutationObserver(() => document.body.classList.toggle('panel-open', mdlg.open)).observe(mdlg, { attributes: true, attributeFilter: ['open'] });
   function renderMatch() {
-    const j = matchJob, k = M.score(j), r = M.rating(j.id);
+    const j = matchJob, k = M.score(j), cur = M.rating(j.id), old = cur ? null : M.oldRating(j.id), r = cur || old;
     $('#mKeyword').innerHTML = `<div class="mhead"><span class="big m-${band(k.score)}">${k.basis === 'title' ? '~' : ''}${k.score}%</span>
       <span><b>Keyword match</b> (free)<br><span class="muted small">${k.basis === 'posting' ? 'Skills in the posting compared with your resume. Required skills count most; nice-to-haves and generic ones less.' : 'No description for this job, so this is estimated from the job title and the skills typical for it.'}</span></span></div>
       ${k.matched.length ? `<div class="small">You have: ${skillChips(k.matched, 'yes')}</div>` : ''}
       ${k.partial.length ? `<div class="small">Related: ${skillChips(k.partial.map(([s, v]) => `${s} (you know ${v})`), 'part')}</div>` : ''}
       ${k.missing.length ? `<div class="small">${k.basis === 'posting' ? 'Required, not on your resume' : 'Often asked for'}: ${skillChips(k.missing, 'no')}</div>` : ''}
-      ${k.missingPref.length ? `<div class="small">Nice to have: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
+      ${k.missingPref.length ? `<div class="small">Nice to have or common for this role: ${skillChips(k.missingPref, 'no')}</div>` : ''}`;
     if (r) {
       $('#mAI').innerHTML = `<div class="mhead"><span class="big m-${band(r.score)}">${r.score}</span>
-        <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}</span><br>${esc(r.verdict)}</span></div>
+        <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}${old ? ' · <b>made with your previous resume</b>' : ' · saved'}</span><br>${esc(r.verdict)}</span></div>
         ${r.matched.length ? `<div class="small">Matches: ${skillChips(r.matched, 'yes')}</div>` : ''}
         ${r.missing.length ? `<div class="small">Missing: ${skillChips(r.missing, 'no')}</div>` : ''}
         ${r.tips.length ? `<ul class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
@@ -403,8 +405,11 @@
         Or set up free local ratings with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="mSettings">Resume settings</button>.</p>`;
       $('#mSettings').onclick = () => { mdlg.close(); openResume(); $('#aiBox').open = true; };
     } else $('#mAI').innerHTML = '';
-    $('#mRate').hidden = !!r || !M.aiReady();
-    $('#mDesc').closest('label').hidden = !!r && !matchDesc;
+    $('#mRate').hidden = !M.aiReady();
+    if (!ratingRun) $('#mRate').textContent = cur ? 'Re-rate' : old ? 'Rate with new resume' : 'Rate with AI';
+    $('#mRate').disabled = !!ratingRun && ratingRun.job !== j;
+    if (ratingRun && ratingRun.job !== j) $('#mRate').textContent = 'Another job is being rated…';
+    $('#mRate').classList.toggle('primary', !cur);
   }
   let matchDesc = '';
   function openMatch(job) {
@@ -417,9 +422,12 @@
     $('#mOpen').hidden = !url; if (url) $('#mOpen').href = url;
     $('#mDesc').value = ''; matchDesc = '';
     $('#mDescLabel').textContent = job.has_desc ? 'Job description (loading…)' : 'Job description (not available for this posting; paste it for a sharper AI rating)';
-    $('#mRate').disabled = false; $('#mRate').textContent = 'Rate with AI';
     renderMatch();
-    mdlg.showModal();
+    panelJobId = job.id;
+    if (!mdlg.open) mdlg.show();   // side panel: the job list stays usable next to it
+    mdlg.scrollTop = 0;
+    $$('#jobsBody tr.current').forEach((t) => t.classList.remove('current'));
+    $(`#jobsBody tr[data-id="${CSS.escape(job.id)}"]`)?.classList.add('current');
     if (job.has_desc) {
       M.description(job).then((d) => {
         if (matchJob !== job) return;
@@ -430,6 +438,8 @@
     }
   }
   $('#mClose').onclick = () => mdlg.close();
+  mdlg.addEventListener('close', () => { panelJobId = null; $$('#jobsBody tr.current').forEach((t) => t.classList.remove('current')); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mdlg.open && !document.querySelector('dialog[open]:modal')) mdlg.close(); });
   $('#mCopy').onclick = async () => {
     const text = M.copyPrompt(matchJob, $('#mDesc').value.trim());
     try { await navigator.clipboard.writeText(text); }
@@ -437,17 +447,32 @@
     toast('Prompt copied. Paste it into the claude.ai tab.');
     window.open('https://claude.ai/new', '_blank', 'noopener');
   };
+  let ratingRun = null;  // { job, ctl } while a rating runs; it keeps going if you open another job
   $('#mRate').onclick = async () => {
     const b = $('#mRate');
-    b.disabled = true; b.textContent = 'Rating…';
+    if (ratingRun) { if (ratingRun.job === matchJob) ratingRun.ctl.abort(); return; }  // doubles as Cancel
+    const job = matchJob, run = ratingRun = { job, ctl: new AbortController() };
+    const started = Date.now();
+    let n = 0;
+    const tick = (k) => {
+      if (k) n = k;
+      if (matchJob === job) b.textContent = `Rating… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (click to cancel)`;
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     try {
-      await M.rate(matchJob, $('#mDesc').value.trim());
-      renderMatch(); renderJobs(true);
+      const r = await M.rate(job, matchJob === job ? $('#mDesc').value.trim() : await M.description(job),
+        { signal: run.ctl.signal, onProgress: tick, force: !!M.rating(job.id) || !!M.oldRating(job.id) });
+      if (matchJob !== job || !mdlg.open) toast(`Rated ${job.company}: ${r.score}`);
     } catch (err) {
       toast(err.message);
-      b.disabled = false; b.textContent = 'Rate with AI';
+    } finally {
+      clearInterval(timer); ratingRun = null;
+      if (mdlg.open) renderMatch();
+      renderJobs(true);
     }
   };
+
 
   /* ---------- toast ---------- */
   let toastTimer;

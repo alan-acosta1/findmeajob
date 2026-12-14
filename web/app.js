@@ -444,7 +444,7 @@
     if (rating) { rating.abort(); return; }     // the button doubles as Cancel
     rating = new AbortController();
     const started = Date.now();
-    const tick = (n) => { b.textContent = `Rating… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} words` : ''} (cancel)`; };
+    const tick = (n) => { b.textContent = `Rating… ${Math.round((Date.now() - started) / 1000)}s${n ? ` · ${n} tokens` : ''} (cancel)`; };
     tick(0);
     const timer = setInterval(() => tick(), 1000);
     try {

@@ -221,34 +221,28 @@ window.FMJMatch = (() => {
   }
 
   const ollamaHelp = () => `Couldn't reach Ollama at ${ai.ollamaUrl}. Make sure it's running and allows this site (see "How to set up Ollama" in Resume settings).`;
-  const OLLAMA_TIMEOUT = 180000;  // ms
-  const OLLAMA_DESC_CHARS = 3000;  // small local models slow down a lot on long prompts
+  const OLLAMA_TIMEOUT = 600000;  // ms; thinking models on a laptop can take several minutes
   async function callOllama(job, desc, { signal, onProgress } = {}) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort('timeout'), OLLAMA_TIMEOUT);
     signal?.addEventListener('abort', () => ctl.abort('cancel'));
-    const send = (think) => fetch(`${ai.ollamaUrl}/api/chat`, {
+    const send = () => fetch(`${ai.ollamaUrl}/api/chat`, {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         model: ai.ollamaModel, stream: true, format: SCHEMA,
-        ...(think === false ? { think: false } : {}),   // thinking models (qwen3, qwen3.5) are much slower with it on
-        options: { temperature: 0, num_ctx: 6144, num_predict: 600 },
-        messages: [{ role: 'system', content: SYSTEM },
-          { role: 'user', content: `${userPrompt(job, desc ? desc.slice(0, OLLAMA_DESC_CHARS) : '')}\n\nAnswer only with JSON.` }],
+        options: { temperature: 0, num_ctx: 8192 },
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${userPrompt(job, desc)}\n\nAnswer only with JSON.` }],
       }),
     });
     try {
       let r;
-      try { r = await send(false); } catch (e) { if (ctl.signal.aborted) throw e; throw new Error(ollamaHelp()); }
+      try { r = await send(); } catch (e) { if (ctl.signal.aborted) throw e; throw new Error(ollamaHelp()); }
       if (!r.ok) {
-        let body = await r.json().catch(() => ({}));
-        if (/think/i.test(body.error || '')) { r = await send(null); body = r.ok ? null : await r.json().catch(() => ({})); }
-        if (body) {
-          if (r.status === 404 || /not found/i.test(body.error || '')) throw new Error(`Ollama doesn't have the model "${ai.ollamaModel}". Run: ollama pull ${ai.ollamaModel}`);
-          if (r.status === 403) throw new Error(ollamaHelp());
-          throw new Error(body.error || `Ollama error ${r.status}`);
-        }
+        const body = await r.json().catch(() => ({}));
+        if (r.status === 404 || /not found/i.test(body.error || '')) throw new Error(`Ollama doesn't have the model "${ai.ollamaModel}". Run: ollama pull ${ai.ollamaModel}`);
+        if (r.status === 403) throw new Error(ollamaHelp());
+        throw new Error(body.error || `Ollama error ${r.status}`);
       }
       // Stream so the page can show progress; collect the answer text.
       const reader = r.body.getReader(), dec = new TextDecoder();
@@ -272,7 +266,7 @@ window.FMJMatch = (() => {
     } catch (e) {
       if (ctl.signal.aborted) {
         throw new Error(ctl.signal.reason === 'cancel' ? 'Rating canceled.'
-          : `Ollama took longer than ${OLLAMA_TIMEOUT / 60000} minutes. Try a smaller model (e.g. qwen3.5:4b) or close other apps.`);
+          : `Ollama took longer than ${OLLAMA_TIMEOUT / 60000} minutes. Close other apps or try a smaller model.`);
       }
       throw e;
     } finally { clearTimeout(timer); }

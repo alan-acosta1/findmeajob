@@ -15,7 +15,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "findmeajob-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/data/jobs.json pipeline/state/first_seen.json pipeline/state/skills.json
+          git add -A web/data pipeline/state
           if git diff --cached --quiet; then
             echo "No changes"
           else

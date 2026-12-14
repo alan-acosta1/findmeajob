@@ -2,7 +2,7 @@
 
 A personal job board for SWE / AI-ML / data **summer internships** and **new grad full-time** roles, plus an application tracker.
 
-- `web/`: the site (job board + "Applied" tracker). Open it through any static server, e.g. `python3 -m http.server -d web`, then visit http://localhost:8000.
+- `web/`: the site (job board + "Applied" tracker + resume match scores and optional AI ratings; see `web/README.md`). Open it through any static server, e.g. `python3 -m http.server -d web`, then visit http://localhost:8000.
 - `web/data/jobs.json`: the job feed, newest first. Rebuilt every 6 hours by GitHub Actions.
 - `pipeline/scrape.py`: the feed builder (Python standard library only).
 - `pipeline/companies.json`: company job boards pulled directly via public Greenhouse / Lever / Ashby APIs. Add `{"company": "...", "ats": "greenhouse|lever|ashby", "slug": "..."}` entries to cover more companies (the slug is the name in the board URL, e.g. `boards.greenhouse.io/<slug>`).
@@ -19,5 +19,6 @@ A personal job board for SWE / AI-ML / data **summer internships** and **new gra
 
 ## Feed format
 `{"generated_at", "count", "sources", "failed_sources", "jobs": [...]}`; each job has
-`id, title, company, location, remote, job_type ("internship"|"fulltime"), role_category ("swe"|"ai_ml"|"data"), url, date_posted (YYYY-MM-DD), source, active` and optionally `season, salary, sponsorship, tags`.
+`id, title, company, location, remote, job_type ("internship"|"fulltime"), role_category ("swe"|"ai_ml"|"data"), url, date_posted (YYYY-MM-DD), source, active` and optionally `season, salary, sponsorship, tags, skills`.
+`skills` comes from the public job description of Greenhouse / Lever / Ashby postings, matched against `web/data/skills.json`; results are cached in `pipeline/state/skills.json` so each posting is read once.
 `id` is stable across refreshes (hash of company + title + job type), so tracker entries stay linked.

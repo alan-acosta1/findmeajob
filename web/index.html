@@ -15,6 +15,7 @@
     <button class="tab" data-view="applied" role="tab">Applied <span class="count" id="appliedCount">0</span></button>
   </nav>
   <div class="updated" id="updated"></div>
+  <button class="btn small" id="resumeBtn" title="Your resume, for match scores">Resume</button>
 </header>
 
 <main>
@@ -40,10 +41,21 @@
         <option value="7">Last 7 days</option>
         <option value="30">Last 30 days</option>
       </select>
+      <select id="sort" title="Sort" hidden>
+        <option value="new">Newest first</option>
+        <option value="match">Best match first</option>
+      </select>
+      <select id="minMatch" title="Minimum match" hidden>
+        <option value="0">Any match</option>
+        <option value="40">40%+ match</option>
+        <option value="60">60%+ match</option>
+        <option value="75">75%+ match</option>
+      </select>
       <label class="toggle"><input type="checkbox" id="showHidden"> Show hidden</label>
       <span class="muted" id="matchCount"></span>
     </div>
     <div class="notice" id="feedNotice" hidden></div>
+    <div class="hint" id="resumeHint" hidden>Add your resume to see how well each job matches you. <button class="linkbtn strong" id="resumeHintBtn">Add resume</button></div>
     <div class="tablewrap">
       <table class="jobs">
         <thead><tr>
@@ -108,7 +120,93 @@
   </form>
 </dialog>
 
+<!-- Resume + AI settings -->
+<dialog id="resumeDialog">
+  <form method="dialog" id="resumeForm">
+    <h2>Your resume</h2>
+    <p class="muted">Stays in this browser only. Used to score every job by the skills it shares with your resume.</p>
+    <div class="grid">
+      <label class="full">Upload a PDF or text file<input type="file" id="resumeFile" accept=".pdf,.txt,.md,application/pdf,text/plain"></label>
+      <label class="full">…or paste it<textarea id="resumeText" rows="9" placeholder="Paste your resume text here"></textarea></label>
+    </div>
+    <div class="skills" id="resumeSkills"></div>
+    <details class="ai" id="aiBox">
+      <summary>AI rating (optional)</summary>
+      <p class="muted small">Always free: on any job, <b>Copy for Claude</b> copies a ready-made prompt to paste into claude.ai.
+        For one-click ratings, pick one below. Each job is rated once and the result is saved.</p>
+      <div class="seg provider" id="provider">
+        <button type="button" data-p="none">Off</button>
+        <button type="button" data-p="ollama">Ollama (free, on your computer)</button>
+        <button type="button" data-p="claude">Claude API key</button>
+      </div>
+      <div class="pbox" data-for="ollama">
+        <div class="grid">
+          <label>Ollama address<input id="ollamaUrl" placeholder="http://localhost:11434" autocomplete="off"></label>
+          <label>Model<input id="ollamaModel" placeholder="llama3.2" autocomplete="off" list="ollamaModels"></label>
+        </div>
+        <datalist id="ollamaModels"><option value="llama3.2"><option value="llama3.2:1b"><option value="qwen2.5:3b"><option value="qwen2.5:7b"><option value="gemma3:4b"></datalist>
+        <div class="testrow"><button type="button" class="btn small" id="ollamaTest">Test connection</button> <span class="muted small" id="ollamaStatus"></span></div>
+        <details class="howto">
+          <summary>How to set up Ollama</summary>
+          <ol>
+            <li><b>Install Ollama</b> from <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a> (Mac, Windows), or on Linux run
+              <code>curl -fsSL https://ollama.com/install.sh | sh</code></li>
+            <li><b>Download a model</b> in a terminal: <code>ollama pull llama3.2</code> (about 2 GB). On an older or slower computer use
+              <code>llama3.2:1b</code>; with 16 GB+ of memory, <code>qwen2.5:7b</code> gives better ratings. Put the same name in the Model box above.</li>
+            <li><b>Let this site talk to Ollama.</b> Ollama only answers web pages you allow, so set <code>OLLAMA_ORIGINS</code> to <code class="origin"></code>:
+              <ul>
+                <li><b>Mac:</b> run <code>launchctl setenv OLLAMA_ORIGINS "<span class="origin"></span>"</code>, then quit Ollama from the menu bar and open it again. (Repeat after a restart, or add the line to your login items.)</li>
+                <li><b>Windows:</b> run <code>setx OLLAMA_ORIGINS "<span class="origin"></span>"</code> in PowerShell (or add it under Settings › "Edit environment variables for your account"), then quit Ollama from the system tray and start it again.</li>
+                <li><b>Linux:</b> run <code>sudo systemctl edit ollama.service</code>, add the two lines
+                  <code>[Service]</code> and <code>Environment="OLLAMA_ORIGINS=<span class="origin"></span>"</code>, save, then
+                  <code>sudo systemctl daemon-reload &amp;&amp; sudo systemctl restart ollama</code></li>
+              </ul></li>
+            <li><b>Test:</b> click Test connection above. If your browser asks to allow access to devices on your local network, allow it.
+              Chrome, Edge and Firefox work; Safari may block a website from calling your computer.</li>
+          </ol>
+          <p class="muted small">Ratings run on your own computer, so nothing about your resume leaves it. A small model takes a few seconds per job and is less sharp than Claude.</p>
+        </details>
+      </div>
+      <div class="pbox" data-for="claude">
+        <div class="grid">
+          <label class="full">Anthropic API key<input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off"></label>
+        </div>
+        <p class="muted small">Each rating uses Claude Haiku 5.5 and costs about $0.0005 (roughly 2,000 ratings per $1). Get a key at
+          <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>; give it a low spend limit.
+          The key is stored only in this browser and sent only to api.anthropic.com.</p>
+      </div>
+      <p class="muted small" id="aiSpent"></p>
+    </details>
+    <div class="actions">
+      <button type="button" class="btn ghost" id="resumeClear">Remove resume</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" id="resumeCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Match details for one job -->
+<dialog id="matchDialog">
+  <form method="dialog" id="matchForm">
+    <h2 id="mTitle"></h2>
+    <p class="muted" id="mSub"></p>
+    <div class="mscore" id="mKeyword"></div>
+    <div class="mscore" id="mAI"></div>
+    <label class="desc">Job description (optional, gives a sharper AI rating)
+      <textarea id="mDesc" rows="4" placeholder="Paste the posting's description here"></textarea></label>
+    <div class="actions">
+      <a class="btn ghost" id="mOpen" target="_blank" rel="noopener">Open posting ↗</a>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="mCopy" title="Free: copies a prompt with your resume and this job, then opens claude.ai">Copy for Claude</button>
+      <button type="button" class="btn primary" id="mRate">Rate with AI</button>
+      <button type="button" class="btn ghost" id="mClose">Close</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" hidden></div>
+<script src="match.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

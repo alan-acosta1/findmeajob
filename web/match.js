@@ -1,0 +1,252 @@
+/* findmeajob resume matching. Plain JS, no build step; app.js uses window.FMJMatch.
+ * - Keyword match (free): skills vocabulary in data/skills.json, shared with pipeline/scrape.py.
+ * - "Copy for Claude" (free): a ready-made prompt to paste into claude.ai.
+ * - AI rating (optional), cached per job so a job is never rated twice. Either:
+ *     Ollama: a free model running on your own computer (http://localhost:11434), or
+ *     Claude: your own Anthropic API key, one Claude Haiku 5.5 call per job.
+ * Everything is stored in this browser's localStorage only. */
+window.FMJMatch = (() => {
+  'use strict';
+
+  const RESUME_KEY = 'findmeajob.resume';  // { text, name, saved }
+  const AI_KEY = 'findmeajob.ai';          // { provider, apiKey, ollamaUrl, ollamaModel, ratings: { [jobId]: rating } }
+  const MODEL = 'claude-haiku-5-5';
+  const RESUME_CHARS = 6000;               // trimmed input keeps each rating well under a cent
+  const DESC_CHARS = 5000;
+
+  /* ---------- skills vocabulary ---------- */
+  let matchers = [];
+  let areas = {};
+  async function loadVocab() {
+    const r = await fetch('data/skills.json', { cache: 'no-cache' });
+    const v = await r.json();
+    matchers = v.skills.map((s) => [s.name, new RegExp(`(?<![a-z0-9+#.])(?:${s.re.join('|')})(?![a-z0-9+#])`, 'i')]);
+    areas = Object.fromEntries(Object.entries(v.areas).map(([k, a]) => [k, {
+      skills: a.skills,
+      re: new RegExp(`(?<![a-z0-9])(?:${a.title.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![a-z0-9])`, 'i'),
+    }]));
+  }
+  const extract = (text) => {
+    const t = String(text || '').toLowerCase().replace(/\s+/g, ' ');
+    return matchers.filter(([, rx]) => rx.test(t)).map(([n]) => n);
+  };
+
+  /* ---------- resume ---------- */
+  const clean = (s) => String(s || '').replace(/\r/g, '').replace(/[ \t\f\v]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+  let resume = null; // { text, name, saved, skills:Set }
+  function loadResume() {
+    scoreCache.clear();
+    try {
+      const r = JSON.parse(localStorage.getItem(RESUME_KEY));
+      if (r && r.text) { resume = { ...r, skills: new Set(extract(r.text)) }; return resume; }
+    } catch {}
+    resume = null; return null;
+  }
+  function saveResume(text, name) {
+    text = clean(text);
+    if (!text) return clearResume();
+    localStorage.setItem(RESUME_KEY, JSON.stringify({ text, name: name || '', saved: Date.now() }));
+    return loadResume();
+  }
+  function clearResume() { localStorage.removeItem(RESUME_KEY); resume = null; scoreCache.clear(); return null; }
+
+  async function readFile(file) {
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const c = await (await pdf.getPage(i)).getTextContent();
+        let line = '', out = [];
+        for (const it of c.items) { line += it.str; if (it.hasEOL) { out.push(line); line = ''; } else if (it.str && !/\s$/.test(it.str)) line += ' '; }
+        if (line) out.push(line);
+        pages.push(out.join('\n'));
+      }
+      return clean(pages.join('\n'));
+    }
+    return clean(await file.text());
+  }
+
+  /* ---------- keyword score ---------- */
+  const scoreCache = new Map();
+  function jobAreas(job) {
+    const found = Object.keys(areas).filter((k) => k !== 'swe' && areas[k].re.test(job.title || ''));
+    if (found.length) return found;
+    return [{ ai_ml: 'ml', data: 'data' }[job.role_category] || 'swe'];
+  }
+  /** { score 0-100, matched[], missing[], basis: 'posting'|'title' } or null with no resume. */
+  function score(job) {
+    if (!resume) return null;
+    if (scoreCache.has(job.id)) return scoreCache.get(job.id);
+    const have = resume.skills;
+    const ar = jobAreas(job);
+    const strength = (a) => Math.min(1, areas[a].skills.filter((s) => have.has(s)).length / 4);
+    const areaFit = ar.reduce((s, a) => s + strength(a), 0) / ar.length;
+    const fromPosting = job.skills || [];
+    const want = [...new Set([...fromPosting, ...extract(job.title)])];
+    let res;
+    if (fromPosting.length >= 3) {
+      const matched = want.filter((s) => have.has(s));
+      const fit = matched.length / want.length;
+      res = { score: Math.round(100 * (0.6 * Math.pow(fit, 0.7) + 0.4 * areaFit)), matched, missing: want.filter((s) => !have.has(s)), basis: 'posting' };
+    } else {
+      const typical = [...new Set(ar.flatMap((a) => areas[a].skills))];
+      res = { score: Math.round(100 * (0.3 + 0.42 * areaFit)), matched: typical.filter((s) => have.has(s)),
+        missing: typical.filter((s) => !have.has(s)).slice(0, 5), basis: 'title' };
+    }
+    scoreCache.set(job.id, res);
+    return res;
+  }
+
+  /* ---------- prompt (shared by Copy for Claude and the API call) ---------- */
+  const jobBlock = (job, desc) => [
+    `Company: ${job.company}`, `Role: ${job.title}`,
+    `Type: ${job.job_type === 'fulltime' ? 'Full-time (new grad)' : 'Internship'}`,
+    `Location: ${job.location || 'Unspecified'}`,
+    job.url ? `Posting: ${job.url}` : '',
+    job.skills?.length ? `Skills mentioned in the posting: ${job.skills.join(', ')}` : '',
+    desc ? `Job description:\n${clean(desc).slice(0, DESC_CHARS)}` : '',
+  ].filter(Boolean).join('\n');
+
+  const INSTRUCTIONS = 'Rate how well this resume fits this job for an early-career candidate. Be honest and specific. ' +
+    'Give a 0-100 fit score, a one-sentence verdict, the skills/experience from the resume that match, the important requirements that are missing, ' +
+    'and up to 3 short, concrete tips to improve the resume or application for this role.';
+
+  function copyPrompt(job, desc) {
+    return `${INSTRUCTIONS}${desc ? '' : ' If you can, open the posting link to read the full job description first.'}\n\n` +
+      `<job>\n${jobBlock(job, desc)}\n</job>\n\n<resume>\n${(resume?.text || '').slice(0, RESUME_CHARS)}\n</resume>`;
+  }
+
+  /* ---------- AI rating (own API key) ---------- */
+  const AI_DEFAULTS = { provider: 'none', apiKey: '', ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.2', ratings: {} };
+  function loadAI() {
+    try {
+      const a = JSON.parse(localStorage.getItem(AI_KEY));
+      if (a) return { ...AI_DEFAULTS, ...(a.apiKey && !a.provider ? { provider: 'claude' } : {}), ...a };
+    } catch {}
+    return { ...AI_DEFAULTS };
+  }
+  let ai = loadAI();
+  const saveAI = () => localStorage.setItem(AI_KEY, JSON.stringify(ai));
+  function setSettings(o) {
+    ai = loadAI();
+    for (const k of ['provider', 'apiKey', 'ollamaUrl', 'ollamaModel']) if (k in o) ai[k] = String(o[k] ?? '').trim();
+    ai.ollamaUrl = (ai.ollamaUrl || AI_DEFAULTS.ollamaUrl).replace(/\/+$/, '');
+    ai.ollamaModel = ai.ollamaModel || AI_DEFAULTS.ollamaModel;
+    saveAI();
+  }
+  const settings = () => ({ provider: ai.provider, apiKey: ai.apiKey, ollamaUrl: ai.ollamaUrl, ollamaModel: ai.ollamaModel });
+  const aiReady = () => (ai.provider === 'claude' && !!ai.apiKey) || ai.provider === 'ollama';
+  const rating = (id) => ai.ratings[id] || null;
+
+  const SCHEMA = {
+    type: 'object', additionalProperties: false,
+    required: ['score', 'verdict', 'matched', 'missing', 'tips'],
+    properties: {
+      score: { type: 'integer', description: 'Fit from 0 (no fit) to 100 (excellent fit)' },
+      verdict: { type: 'string', description: 'One sentence' },
+      matched: { type: 'array', items: { type: 'string' }, description: 'Up to 8 matching skills or experiences, a few words each' },
+      missing: { type: 'array', items: { type: 'string' }, description: 'Up to 6 missing requirements, a few words each' },
+      tips: { type: 'array', items: { type: 'string' }, description: 'Up to 3 short tips' },
+    },
+  };
+
+  const SYSTEM = 'You are a concise, candid career coach who screens resumes for software, AI/ML and data roles.';
+  const userPrompt = (job, desc) => `${INSTRUCTIONS}\n\n<job>\n${jobBlock(job, desc)}\n</job>\n\n<resume>\n${resume.text.slice(0, RESUME_CHARS)}\n</resume>`;
+
+  async function callClaude(job, desc) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': ai.apiKey,
+        'anthropic-version': '2026-10-21',
+        'anthropic-dangerous-direct-browser-access': 'true',  // the key goes only to Anthropic, straight from this browser
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 1200,
+        thinking: { type: 'disabled' },            // cheapest: no reasoning tokens for a short rating
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+        system: SYSTEM,
+        messages: [{ role: 'user', content: userPrompt(job, desc) }],
+      }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (r.status === 401) throw new Error('The API key was rejected. Check it in Resume settings.');
+      if (r.status === 429) throw new Error('Rate limited by the API. Try again in a minute.');
+      throw new Error(body?.error?.message || `HTTP ${r.status}`);
+    }
+    if (body.stop_reason === 'refusal') throw new Error('Claude declined to rate this one.');
+    const u = body.usage || {};
+    return {
+      text: (body.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''),
+      by: 'Claude Haiku 5.5', tokens: (u.input_tokens || 0) + (u.output_tokens || 0),
+      cost: ((u.input_tokens || 0) * 0.10 + (u.output_tokens || 0) * 0.50) / 1e6,
+    };
+  }
+
+  const ollamaHelp = () => `Couldn't reach Ollama at ${ai.ollamaUrl}. Make sure it's running and allows this site (see "How to set up Ollama" in Resume settings).`;
+  async function callOllama(job, desc) {
+    let r;
+    try {
+      r = await fetch(`${ai.ollamaUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: ai.ollamaModel, stream: false, format: SCHEMA,
+          options: { temperature: 0, num_ctx: 8192 },
+          messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${userPrompt(job, desc)}\n\nAnswer only with JSON.` }],
+        }),
+      });
+    } catch { throw new Error(ollamaHelp()); }
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (r.status === 404 || /not found/i.test(body.error || '')) throw new Error(`Ollama doesn't have the model "${ai.ollamaModel}". Run: ollama pull ${ai.ollamaModel}`);
+      if (r.status === 403) throw new Error(ollamaHelp());
+      throw new Error(body.error || `Ollama error ${r.status}`);
+    }
+    return { text: body.message?.content || '', by: `Ollama ${ai.ollamaModel}`, tokens: (body.prompt_eval_count || 0) + (body.eval_count || 0), cost: 0 };
+  }
+
+  /** Checks that Ollama answers from this page and has the chosen model. Returns a message. */
+  async function testOllama() {
+    let r;
+    try { r = await fetch(`${ai.ollamaUrl}/api/tags`); } catch { throw new Error(ollamaHelp()); }
+    if (!r.ok) throw new Error(ollamaHelp());
+    const names = ((await r.json()).models || []).map((m) => m.name);
+    const want = ai.ollamaModel.includes(':') ? ai.ollamaModel : `${ai.ollamaModel}:latest`;
+    if (!names.includes(want) && !names.includes(ai.ollamaModel)) {
+      throw new Error(`Ollama is running, but "${ai.ollamaModel}" isn't installed. Run: ollama pull ${ai.ollamaModel}` + (names.length ? ` (installed: ${names.join(', ')})` : ''));
+    }
+    return `Connected. Ollama is running ${ai.ollamaModel}.`;
+  }
+
+  async function rate(job, desc) {
+    if (ai.ratings[job.id]) return ai.ratings[job.id];          // never rate the same job twice
+    if (!resume) throw new Error('Add your resume first.');
+    if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
+    const got = ai.provider === 'ollama' ? await callOllama(job, desc) : await callClaude(job, desc);
+    let out;
+    try { out = JSON.parse(got.text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Got an unreadable answer. Try again.'); }
+    const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map(String);
+    const res = {
+      score: Math.max(0, Math.min(100, Math.round(+out.score || 0))), verdict: String(out.verdict || ''),
+      matched: list(out.matched, 8), missing: list(out.missing, 6), tips: list(out.tips, 3),
+      with_description: !!desc, by: got.by, at: new Date().toISOString(), tokens: got.tokens, cost: got.cost,
+    };
+    ai = loadAI();  // another tab may have added ratings meanwhile
+    ai.ratings[job.id] = res; saveAI();
+    return res;
+  }
+  const spent = () => Object.values(ai.ratings).reduce((s, r) => s + (r.cost || 0), 0);
+
+  return {
+    loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
+    score, copyPrompt, rate, rating, settings, setSettings, aiReady, testOllama,
+    get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
+    reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
+  };
+})();

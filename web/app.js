@@ -41,7 +41,8 @@
 
   /* ---------- state ---------- */
   let feed = { generated_at: null, jobs: [] };
-  const ui = { view: 'jobs', type: 'all', roles: new Set(['swe', 'ai_ml']), q: '', age: 0, showHidden: false, aq: '', status: '' };
+  const ui = { view: 'jobs', type: 'all', roles: new Set(['swe', 'ai_ml']), q: '', age: 0, showHidden: false, aq: '', status: '', sort: 'new', minMatch: 0 };
+  const M = window.FMJMatch;
 
   const appliedJobIds = () => new Set(db.applications.map((a) => a.job_id).filter(Boolean));
 
@@ -58,6 +59,7 @@
     feed.jobs = (feed.jobs || []).filter((j) => j && j.id && j.active !== false);
     if (feed.jobs.length && feed.jobs.every((j) => j.source === 'sample')) showNotice('Showing sample postings until the live job feed is connected.');
     const g = feed.generated_at ? new Date(feed.generated_at) : null;
+    updateMatchUI();
     $('#updated').textContent = g && !isNaN(g) ? `Jobs updated ${g.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
     render();
   }
@@ -75,7 +77,22 @@
       .filter((j) => ui.roles.has(j.role_category || 'other'))
       .filter((j) => !ui.age || daysAgo(j.date_posted) < ui.age)
       .filter((j) => !q || `${j.company} ${j.title} ${j.location} ${(j.tags || []).join(' ')}`.toLowerCase().includes(q))
-      .sort((a, b) => (b.date_posted || '').localeCompare(a.date_posted || '') || a.company.localeCompare(b.company));
+      .filter((j) => !ui.minMatch || !M.resume || bestScore(j) >= ui.minMatch)
+      .sort(ui.sort === 'match' && M.resume
+        ? (a, b) => bestScore(b) - bestScore(a) || (b.date_posted || '').localeCompare(a.date_posted || '')
+        : (a, b) => (b.date_posted || '').localeCompare(a.date_posted || '') || a.company.localeCompare(b.company));
+  }
+  // An AI rating, when there is one, beats the keyword estimate.
+  const bestScore = (j) => M.rating(j.id)?.score ?? M.score(j)?.score ?? 0;
+  const band = (n) => (n >= 75 ? 'hi' : n >= 50 ? 'mid' : 'lo');
+  function matchBadge(j) {
+    if (!M.resume) return '';
+    const k = M.score(j), r = M.rating(j.id);
+    const tip = k.basis === 'posting'
+      ? `Keyword match with the posting. Matched: ${k.matched.join(', ') || 'none'}. Missing: ${k.missing.join(', ') || 'none'}.`
+      : `Estimated from the job title (no description available). Click for details.`;
+    return `<button class="match m-${band(k.score)}" data-act="match" title="${esc(tip)}">${k.basis === 'title' ? '~' : ''}${k.score}% match</button>` +
+      (r ? `<button class="match ai m-${band(r.score)}" data-act="match" title="${esc(`AI rating by ${r.by || 'AI'}: ${r.verdict}`)}">AI ${r.score}</button>` : '');
   }
 
   const PAGE = 150;
@@ -87,7 +104,7 @@
     const hidden = new Set(db.hidden);
     let html = '', lastGroup = null;
     for (const j of jobs) {
-      const g = groupLabel(j.date_posted);
+      const g = ui.sort === 'match' && M.resume ? lastGroup : groupLabel(j.date_posted);
       if (g !== lastGroup) { html += `<tr class="daterow"><td colspan="6">${esc(g)}</td></tr>`; lastGroup = g; }
       const url = safeUrl(j.url);
       const extra = [j.season, j.salary, j.sponsorship].filter(Boolean).map(esc).join(' · ');
@@ -95,7 +112,7 @@
       html += `<tr data-id="${esc(j.id)}" class="${isHidden ? 'hiddenjob' : ''}">
         <td class="age">${esc(ageLabel(j.date_posted))}${daysAgo(j.date_posted) <= 1 ? '<span class="new">NEW</span>' : ''}</td>
         <td class="co">${esc(j.company)}</td>
-        <td><div class="title">${esc(j.title)}</div><div class="sub">${esc(ROLE_LABEL[j.role_category] || 'Other')}${extra ? ' · ' + extra : ''}</div></td>
+        <td><div class="title">${esc(j.title)}${matchBadge(j)}</div><div class="sub">${esc(ROLE_LABEL[j.role_category] || 'Other')}${extra ? ' · ' + extra : ''}</div></td>
         <td><span class="pill ${esc(j.job_type)}">${esc(TYPE_LABEL[j.job_type] || j.job_type)}</span></td>
         <td>${esc(j.location)}</td>
         <td class="right">
@@ -229,6 +246,7 @@
     const job = feed.jobs.find((j) => j.id === id);
     const act = btn.dataset.act;
     if (act === 'mark') openDialog('new', job);
+    if (act === 'match') openMatch(job);
     if (act === 'hide') { db.hidden.push(id); save(); render(); toast(`Hid ${job.company}`, () => { db.hidden = db.hidden.filter((x) => x !== id); save(); render(); }); }
     if (act === 'unhide') { db.hidden = db.hidden.filter((x) => x !== id); save(); render(); }
   };
@@ -280,6 +298,145 @@
     e.target.value = '';
   };
 
+  /* ---------- resume + match ---------- */
+  function updateMatchUI() {
+    const has = !!M.resume;
+    $('#resumeBtn').textContent = has ? 'Resume ✓' : 'Add resume';
+    $('#resumeBtn').classList.toggle('primary', !has);
+    $('#sort').hidden = $('#minMatch').hidden = !has;
+    $('#resumeHint').hidden = has || !feed.jobs.length;
+  }
+  $('#sort').onchange = (e) => { ui.sort = e.target.value; renderJobs(); };
+  $('#minMatch').onchange = (e) => { ui.minMatch = +e.target.value; renderJobs(); };
+
+  const rdlg = $('#resumeDialog');
+  let provider = 'none';
+  const skillChips = (list, cls = '') => list.map((x) => `<span class="chip ${cls}">${esc(x)}</span>`).join('');
+  function showResumeSkills() {
+    const found = M.extract($('#resumeText').value);
+    $('#resumeSkills').innerHTML = found.length
+      ? `<div class="muted small">Skills found (${found.length}):</div>${skillChips(found)}`
+      : `<div class="muted small">No skills detected yet.</div>`;
+  }
+  function setProvider(p) {
+    provider = p;
+    $$('#provider button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+    $$('#resumeDialog .pbox').forEach((b) => (b.hidden = b.dataset.for !== p));
+  }
+  function openResume() {
+    M.reloadAI();
+    const st = M.settings();
+    $('#resumeText').value = M.resume?.text || '';
+    $('#resumeFile').value = '';
+    $('#apiKey').value = st.apiKey;
+    $('#ollamaUrl').value = st.ollamaUrl;
+    $('#ollamaModel').value = st.ollamaModel;
+    $('#ollamaStatus').textContent = '';
+    $$('#resumeDialog .origin').forEach((e) => (e.textContent = location.origin));
+    setProvider(st.provider);
+    $('#aiBox').open = st.provider !== 'none';
+    $('#aiSpent').textContent = M.ratedCount ? `${M.ratedCount} job${M.ratedCount === 1 ? '' : 's'} rated so far${M.spent() ? `, about $${M.spent().toFixed(3)} spent on Claude` : ''}.` : '';
+    $('#resumeClear').hidden = !M.resume;
+    showResumeSkills();
+    rdlg.showModal();
+  }
+  $('#resumeBtn').onclick = openResume;
+  $('#resumeHintBtn').onclick = openResume;
+  $('#resumeCancel').onclick = () => rdlg.close();
+  $$('#provider button').forEach((b) => (b.onclick = () => setProvider(b.dataset.p)));
+  let skTimer;
+  $('#resumeText').oninput = () => { clearTimeout(skTimer); skTimer = setTimeout(showResumeSkills, 200); };
+  $('#resumeFile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $('#resumeSkills').innerHTML = '<div class="muted small">Reading file…</div>';
+    try {
+      const text = await M.readFile(f);
+      if (!text) throw new Error('empty');
+      $('#resumeText').value = text; $('#resumeText').dataset.name = f.name;
+    } catch (err) {
+      console.error(err);
+      toast("Couldn't read that file. Try pasting the text instead.");
+    }
+    showResumeSkills();
+  };
+  const aiFields = () => ({ provider, apiKey: $('#apiKey').value, ollamaUrl: $('#ollamaUrl').value, ollamaModel: $('#ollamaModel').value });
+  $('#ollamaTest').onclick = async () => {
+    M.setSettings(aiFields());
+    const st = $('#ollamaStatus');
+    st.textContent = 'Checking…'; st.className = 'muted small';
+    try { st.textContent = await M.testOllama(); st.className = 'small ok'; } catch (err) { st.textContent = err.message; st.className = 'small bad'; }
+  };
+  $('#resumeForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    M.setSettings(aiFields());
+    const had = !!M.resume;
+    const r = M.saveResume($('#resumeText').value, $('#resumeText').dataset.name || M.resume?.name);
+    rdlg.close();
+    if (r && !had) { ui.sort = 'match'; $('#sort').value = 'match'; }
+    updateMatchUI(); renderJobs();
+    toast(r ? `Saved. ${r.skills.size} skills found; jobs are scored against them.` : 'Saved');
+  });
+  $('#resumeClear').onclick = () => {
+    M.clearResume(); rdlg.close();
+    ui.sort = 'new'; ui.minMatch = 0; $('#sort').value = 'new'; $('#minMatch').value = '0';
+    updateMatchUI(); renderJobs(); toast('Resume removed from this browser');
+  };
+
+  const mdlg = $('#matchDialog');
+  let matchJob = null;
+  function renderMatch() {
+    const j = matchJob, k = M.score(j), r = M.rating(j.id);
+    $('#mKeyword').innerHTML = `<div class="mhead"><span class="big m-${band(k.score)}">${k.basis === 'title' ? '~' : ''}${k.score}%</span>
+      <span><b>Keyword match</b> (free)<br><span class="muted small">${k.basis === 'posting' ? 'Skills in the posting compared with your resume.' : 'No description in the feed, so this is estimated from the job title and the skills typical for it.'}</span></span></div>
+      ${k.matched.length ? `<div class="small">You have: ${skillChips(k.matched, 'yes')}</div>` : ''}
+      ${k.missing.length ? `<div class="small">${k.basis === 'posting' ? 'Not on your resume' : 'Often asked for'}: ${skillChips(k.missing, 'no')}</div>` : ''}`;
+    if (r) {
+      $('#mAI').innerHTML = `<div class="mhead"><span class="big m-${band(r.score)}">${r.score}</span>
+        <span><b>AI rating</b> <span class="muted small">by ${esc(r.by || 'AI')}${r.with_description ? ', with the description' : ''}, ${esc(fmtDay(r.at.slice(0, 10)))}</span><br>${esc(r.verdict)}</span></div>
+        ${r.matched.length ? `<div class="small">Matches: ${skillChips(r.matched, 'yes')}</div>` : ''}
+        ${r.missing.length ? `<div class="small">Missing: ${skillChips(r.missing, 'no')}</div>` : ''}
+        ${r.tips.length ? `<ul class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
+    } else if (!M.aiReady()) {
+      $('#mAI').innerHTML = `<p class="muted small">Want an AI opinion? <b>Copy for Claude</b> is free: it copies a prompt with your resume and this job, then opens claude.ai for you to paste it.
+        Or set up free local ratings with Ollama (or a Claude API key) in <button type="button" class="linkbtn strong" id="mSettings">Resume settings</button>.</p>`;
+      $('#mSettings').onclick = () => { mdlg.close(); openResume(); $('#aiBox').open = true; };
+    } else $('#mAI').innerHTML = '';
+    $('#mRate').hidden = !!r || !M.aiReady();
+    $('#mDesc').closest('label').hidden = !!r;
+  }
+  function openMatch(job) {
+    if (!M.resume) return openResume();
+    M.reloadAI();
+    matchJob = job;
+    $('#mTitle').textContent = `${job.company}: ${job.title}`;
+    $('#mSub').textContent = [TYPE_LABEL[job.job_type], job.location].filter(Boolean).join(' · ');
+    const url = safeUrl(job.url);
+    $('#mOpen').hidden = !url; if (url) $('#mOpen').href = url;
+    $('#mDesc').value = '';
+    $('#mRate').disabled = false; $('#mRate').textContent = 'Rate with AI';
+    renderMatch();
+    mdlg.showModal();
+  }
+  $('#mClose').onclick = () => mdlg.close();
+  $('#mCopy').onclick = async () => {
+    const text = M.copyPrompt(matchJob, $('#mDesc').value.trim());
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('Prompt copied. Paste it into the claude.ai tab.');
+    window.open('https://claude.ai/new', '_blank', 'noopener');
+  };
+  $('#mRate').onclick = async () => {
+    const b = $('#mRate');
+    b.disabled = true; b.textContent = 'Rating…';
+    try {
+      await M.rate(matchJob, $('#mDesc').value.trim());
+      renderMatch(); renderJobs(true);
+    } catch (err) {
+      toast(err.message);
+      b.disabled = false; b.textContent = 'Rate with AI';
+    }
+  };
+
   /* ---------- toast ---------- */
   let toastTimer;
   function toast(msg, undo) {
@@ -291,9 +448,14 @@
   }
 
   // Keep tabs in sync if the tracker is open in two windows.
-  window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) { db = load(); render(); } });
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORE_KEY) { db = load(); render(); }
+    if (e.key === M.RESUME_KEY) { M.loadResume(); updateMatchUI(); renderJobs(true); }
+    if (e.key === M.AI_KEY) { M.reloadAI(); renderJobs(true); }
+  });
   // Refresh the feed every 30 minutes while the page is open.
   setInterval(loadFeed, 30 * 60 * 1000);
 
-  loadFeed();
+  M.loadVocab().then(() => M.loadResume()).catch((e) => console.warn('skills vocabulary', e))
+    .finally(() => { if (M.resume) { ui.sort = 'match'; $('#sort').value = 'match'; } loadFeed(); });
 })();

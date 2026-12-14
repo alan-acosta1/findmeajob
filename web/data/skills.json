@@ -1,0 +1,937 @@
+{
+ "_note": "Shared by pipeline/scrape.py and web/app.js. Aliases are lowercase regexes matched as whole words.",
+ "skills": [
+  {
+   "name": "Python",
+   "re": [
+    "python"
+   ]
+  },
+  {
+   "name": "Java",
+   "re": [
+    "java(?!script)"
+   ]
+  },
+  {
+   "name": "JavaScript",
+   "re": [
+    "javascript",
+    "js",
+    "es6"
+   ]
+  },
+  {
+   "name": "TypeScript",
+   "re": [
+    "typescript"
+   ]
+  },
+  {
+   "name": "C++",
+   "re": [
+    "c\\+\\+",
+    "cpp"
+   ]
+  },
+  {
+   "name": "C#",
+   "re": [
+    "c#",
+    "\\.net",
+    "dotnet"
+   ]
+  },
+  {
+   "name": "C",
+   "re": [
+    "c(?=\\s*(?:/|,|and|or)\\s*c\\+\\+)",
+    "ansi c",
+    "embedded c"
+   ]
+  },
+  {
+   "name": "Go",
+   "re": [
+    "golang",
+    "go(?= (?:programming|language))"
+   ]
+  },
+  {
+   "name": "Rust",
+   "re": [
+    "rust"
+   ]
+  },
+  {
+   "name": "Kotlin",
+   "re": [
+    "kotlin"
+   ]
+  },
+  {
+   "name": "Swift",
+   "re": [
+    "swift(?:ui)?"
+   ]
+  },
+  {
+   "name": "Scala",
+   "re": [
+    "scala"
+   ]
+  },
+  {
+   "name": "Ruby",
+   "re": [
+    "ruby"
+   ]
+  },
+  {
+   "name": "PHP",
+   "re": [
+    "php"
+   ]
+  },
+  {
+   "name": "R",
+   "re": [
+    "r(?= (?:programming|language|studio))",
+    "rstudio",
+    "tidyverse"
+   ]
+  },
+  {
+   "name": "MATLAB",
+   "re": [
+    "matlab"
+   ]
+  },
+  {
+   "name": "SQL",
+   "re": [
+    "sql",
+    "t-sql",
+    "pl/sql"
+   ]
+  },
+  {
+   "name": "Bash",
+   "re": [
+    "bash",
+    "shell scripting"
+   ]
+  },
+  {
+   "name": "Verilog",
+   "re": [
+    "verilog",
+    "systemverilog",
+    "vhdl"
+   ]
+  },
+  {
+   "name": "Haskell",
+   "re": [
+    "haskell"
+   ]
+  },
+  {
+   "name": "OCaml",
+   "re": [
+    "ocaml"
+   ]
+  },
+  {
+   "name": "Dart",
+   "re": [
+    "dart"
+   ]
+  },
+  {
+   "name": "React",
+   "re": [
+    "react(?:\\.js|js)?(?! to)"
+   ]
+  },
+  {
+   "name": "Next.js",
+   "re": [
+    "next\\.?js"
+   ]
+  },
+  {
+   "name": "Angular",
+   "re": [
+    "angular"
+   ]
+  },
+  {
+   "name": "Vue",
+   "re": [
+    "vue(?:\\.js)?"
+   ]
+  },
+  {
+   "name": "Node.js",
+   "re": [
+    "node\\.js",
+    "nodejs"
+   ]
+  },
+  {
+   "name": "HTML/CSS",
+   "re": [
+    "html5?",
+    "css3?",
+    "tailwind"
+   ]
+  },
+  {
+   "name": "GraphQL",
+   "re": [
+    "graphql"
+   ]
+  },
+  {
+   "name": "REST APIs",
+   "re": [
+    "restful(?: apis?)?",
+    "rest apis?"
+   ]
+  },
+  {
+   "name": "Django",
+   "re": [
+    "django"
+   ]
+  },
+  {
+   "name": "Flask",
+   "re": [
+    "flask"
+   ]
+  },
+  {
+   "name": "FastAPI",
+   "re": [
+    "fastapi"
+   ]
+  },
+  {
+   "name": "Spring",
+   "re": [
+    "spring ?boot",
+    "spring framework"
+   ]
+  },
+  {
+   "name": "Rails",
+   "re": [
+    "rails",
+    "ruby on rails"
+   ]
+  },
+  {
+   "name": "Express",
+   "re": [
+    "express\\.js",
+    "expressjs"
+   ]
+  },
+  {
+   "name": "iOS",
+   "re": [
+    "ios"
+   ]
+  },
+  {
+   "name": "Android",
+   "re": [
+    "android"
+   ]
+  },
+  {
+   "name": "React Native",
+   "re": [
+    "react native"
+   ]
+  },
+  {
+   "name": "Flutter",
+   "re": [
+    "flutter"
+   ]
+  },
+  {
+   "name": "PostgreSQL",
+   "re": [
+    "postgres(?:ql)?"
+   ]
+  },
+  {
+   "name": "MySQL",
+   "re": [
+    "mysql"
+   ]
+  },
+  {
+   "name": "MongoDB",
+   "re": [
+    "mongo(?:db)?"
+   ]
+  },
+  {
+   "name": "Redis",
+   "re": [
+    "redis"
+   ]
+  },
+  {
+   "name": "Spark",
+   "re": [
+    "spark",
+    "pyspark"
+   ]
+  },
+  {
+   "name": "Kafka",
+   "re": [
+    "kafka"
+   ]
+  },
+  {
+   "name": "Airflow",
+   "re": [
+    "airflow"
+   ]
+  },
+  {
+   "name": "Hadoop",
+   "re": [
+    "hadoop",
+    "hive"
+   ]
+  },
+  {
+   "name": "Snowflake",
+   "re": [
+    "snowflake"
+   ]
+  },
+  {
+   "name": "dbt",
+   "re": [
+    "dbt"
+   ]
+  },
+  {
+   "name": "BigQuery",
+   "re": [
+    "bigquery"
+   ]
+  },
+  {
+   "name": "Databricks",
+   "re": [
+    "databricks"
+   ]
+  },
+  {
+   "name": "Pandas",
+   "re": [
+    "pandas"
+   ]
+  },
+  {
+   "name": "NumPy",
+   "re": [
+    "numpy"
+   ]
+  },
+  {
+   "name": "Excel",
+   "re": [
+    "ms excel",
+    "microsoft excel",
+    "excel(?=\\s*(?:[,/;)|]|and |spreadsheet|vba|$))"
+   ]
+  },
+  {
+   "name": "Tableau",
+   "re": [
+    "tableau"
+   ]
+  },
+  {
+   "name": "Power BI",
+   "re": [
+    "power ?bi"
+   ]
+  },
+  {
+   "name": "ETL",
+   "re": [
+    "etl",
+    "elt",
+    "data pipelines?"
+   ]
+  },
+  {
+   "name": "Statistics",
+   "re": [
+    "statistics",
+    "statistical",
+    "a/b test(?:ing|s)?",
+    "hypothesis testing"
+   ]
+  },
+  {
+   "name": "Data visualization",
+   "re": [
+    "data visuali[sz]ation",
+    "matplotlib",
+    "seaborn",
+    "plotly",
+    "d3(?:\\.js)?"
+   ]
+  },
+  {
+   "name": "Machine learning",
+   "re": [
+    "machine learning",
+    "ml"
+   ]
+  },
+  {
+   "name": "Deep learning",
+   "re": [
+    "deep learning",
+    "neural networks?"
+   ]
+  },
+  {
+   "name": "PyTorch",
+   "re": [
+    "pytorch",
+    "torch"
+   ]
+  },
+  {
+   "name": "TensorFlow",
+   "re": [
+    "tensorflow",
+    "keras"
+   ]
+  },
+  {
+   "name": "JAX",
+   "re": [
+    "jax"
+   ]
+  },
+  {
+   "name": "scikit-learn",
+   "re": [
+    "scikit-learn",
+    "sklearn"
+   ]
+  },
+  {
+   "name": "NLP",
+   "re": [
+    "nlp",
+    "natural language processing"
+   ]
+  },
+  {
+   "name": "Computer vision",
+   "re": [
+    "computer vision",
+    "opencv",
+    "image processing"
+   ]
+  },
+  {
+   "name": "LLMs",
+   "re": [
+    "llms?",
+    "large language models?",
+    "generative ai",
+    "genai",
+    "gpt",
+    "transformers?",
+    "hugging ?face",
+    "rag",
+    "langchain",
+    "prompt engineering"
+   ]
+  },
+  {
+   "name": "Reinforcement learning",
+   "re": [
+    "reinforcement learning",
+    "rlhf"
+   ]
+  },
+  {
+   "name": "CUDA",
+   "re": [
+    "cuda",
+    "gpu programming",
+    "triton"
+   ]
+  },
+  {
+   "name": "MLOps",
+   "re": [
+    "mlops",
+    "mlflow",
+    "kubeflow",
+    "model deployment",
+    "model serving"
+   ]
+  },
+  {
+   "name": "Recommender systems",
+   "re": [
+    "recommend(?:er|ation) systems?"
+   ]
+  },
+  {
+   "name": "Robotics",
+   "re": [
+    "robotics",
+    "ros2?",
+    "slam",
+    "motion planning"
+   ]
+  },
+  {
+   "name": "Perception",
+   "re": [
+    "perception",
+    "sensor fusion",
+    "lidar"
+   ]
+  },
+  {
+   "name": "AWS",
+   "re": [
+    "aws",
+    "amazon web services",
+    "ec2",
+    "s3",
+    "lambda"
+   ]
+  },
+  {
+   "name": "GCP",
+   "re": [
+    "gcp",
+    "google cloud"
+   ]
+  },
+  {
+   "name": "Azure",
+   "re": [
+    "azure"
+   ]
+  },
+  {
+   "name": "Docker",
+   "re": [
+    "docker"
+   ]
+  },
+  {
+   "name": "Kubernetes",
+   "re": [
+    "kubernetes",
+    "k8s"
+   ]
+  },
+  {
+   "name": "Terraform",
+   "re": [
+    "terraform"
+   ]
+  },
+  {
+   "name": "CI/CD",
+   "re": [
+    "ci/cd",
+    "continuous integration",
+    "github actions",
+    "jenkins"
+   ]
+  },
+  {
+   "name": "Linux",
+   "re": [
+    "linux",
+    "unix"
+   ]
+  },
+  {
+   "name": "Git",
+   "re": [
+    "git",
+    "github",
+    "gitlab"
+   ]
+  },
+  {
+   "name": "Distributed systems",
+   "re": [
+    "distributed systems?",
+    "microservices?"
+   ]
+  },
+  {
+   "name": "Networking",
+   "re": [
+    "computer networking",
+    "networking protocols",
+    "tcp/ip",
+    "tcp"
+   ]
+  },
+  {
+   "name": "Operating systems",
+   "re": [
+    "operating systems?",
+    "kernel"
+   ]
+  },
+  {
+   "name": "Security",
+   "re": [
+    "security",
+    "cybersecurity",
+    "cryptography",
+    "penetration testing"
+   ]
+  },
+  {
+   "name": "Embedded",
+   "re": [
+    "embedded",
+    "firmware",
+    "rtos",
+    "microcontrollers?",
+    "fpga"
+   ]
+  },
+  {
+   "name": "Data structures & algorithms",
+   "re": [
+    "data structures",
+    "algorithms"
+   ]
+  },
+  {
+   "name": "OOP",
+   "re": [
+    "object[- ]oriented"
+   ]
+  },
+  {
+   "name": "Testing",
+   "re": [
+    "unit test(?:ing|s)?",
+    "testing",
+    "pytest",
+    "junit",
+    "jest",
+    "selenium"
+   ]
+  },
+  {
+   "name": "Agile",
+   "re": [
+    "agile",
+    "scrum"
+   ]
+  },
+  {
+   "name": "Quant / finance",
+   "re": [
+    "quantitative",
+    "trading",
+    "derivatives",
+    "stochastic",
+    "options pricing"
+   ]
+  },
+  {
+   "name": "Full stack",
+   "re": [
+    "full[- ]?stack"
+   ]
+  },
+  {
+   "name": "Backend",
+   "re": [
+    "back[- ]?end"
+   ]
+  },
+  {
+   "name": "Frontend",
+   "re": [
+    "front[- ]?end"
+   ]
+  }
+ ],
+ "areas": {
+  "ml": {
+   "title": [
+    "machine learning",
+    "ml",
+    "ai",
+    "artificial intelligence",
+    "deep learning",
+    "applied scientist",
+    "research scientist",
+    "research engineer",
+    "nlp",
+    "llm",
+    "genai",
+    "generative"
+   ],
+   "skills": [
+    "Machine learning",
+    "Deep learning",
+    "PyTorch",
+    "TensorFlow",
+    "JAX",
+    "scikit-learn",
+    "NLP",
+    "Computer vision",
+    "LLMs",
+    "Reinforcement learning",
+    "MLOps",
+    "Python"
+   ]
+  },
+  "cv": {
+   "title": [
+    "computer vision",
+    "perception",
+    "vision",
+    "autonomy",
+    "autonomous"
+   ],
+   "skills": [
+    "Computer vision",
+    "Perception",
+    "Deep learning",
+    "PyTorch",
+    "C++",
+    "Python",
+    "Robotics"
+   ]
+  },
+  "data": {
+   "title": [
+    "data",
+    "analytics",
+    "analyst",
+    "business intelligence",
+    "bi"
+   ],
+   "skills": [
+    "SQL",
+    "Python",
+    "Pandas",
+    "Statistics",
+    "Spark",
+    "ETL",
+    "Tableau",
+    "Power BI",
+    "Excel",
+    "Data visualization",
+    "Airflow",
+    "dbt",
+    "Snowflake",
+    "R"
+   ]
+  },
+  "backend": {
+   "title": [
+    "backend",
+    "back end",
+    "back-end",
+    "server",
+    "api",
+    "platform",
+    "distributed"
+   ],
+   "skills": [
+    "Java",
+    "Go",
+    "Python",
+    "C++",
+    "SQL",
+    "PostgreSQL",
+    "REST APIs",
+    "Distributed systems",
+    "Docker",
+    "AWS",
+    "Kafka",
+    "Redis",
+    "Node.js",
+    "Spring"
+   ]
+  },
+  "frontend": {
+   "title": [
+    "frontend",
+    "front end",
+    "front-end",
+    "ui",
+    "web"
+   ],
+   "skills": [
+    "JavaScript",
+    "TypeScript",
+    "React",
+    "HTML/CSS",
+    "Next.js",
+    "Vue",
+    "Angular",
+    "Node.js"
+   ]
+  },
+  "fullstack": {
+   "title": [
+    "full stack",
+    "full-stack",
+    "fullstack"
+   ],
+   "skills": [
+    "JavaScript",
+    "TypeScript",
+    "React",
+    "Node.js",
+    "SQL",
+    "REST APIs",
+    "Python",
+    "HTML/CSS"
+   ]
+  },
+  "mobile": {
+   "title": [
+    "ios",
+    "android",
+    "mobile"
+   ],
+   "skills": [
+    "Swift",
+    "Kotlin",
+    "iOS",
+    "Android",
+    "React Native",
+    "Flutter",
+    "Java"
+   ]
+  },
+  "infra": {
+   "title": [
+    "infrastructure",
+    "devops",
+    "sre",
+    "site reliability",
+    "cloud",
+    "systems",
+    "reliability"
+   ],
+   "skills": [
+    "Linux",
+    "AWS",
+    "GCP",
+    "Azure",
+    "Docker",
+    "Kubernetes",
+    "Terraform",
+    "CI/CD",
+    "Go",
+    "Python",
+    "Bash",
+    "Networking",
+    "Distributed systems"
+   ]
+  },
+  "embedded": {
+   "title": [
+    "embedded",
+    "firmware",
+    "robotics",
+    "hardware"
+   ],
+   "skills": [
+    "C",
+    "C++",
+    "Embedded",
+    "Linux",
+    "Robotics",
+    "Python",
+    "Verilog",
+    "Operating systems"
+   ]
+  },
+  "security": {
+   "title": [
+    "security",
+    "cyber"
+   ],
+   "skills": [
+    "Security",
+    "Networking",
+    "Linux",
+    "Python",
+    "C",
+    "Operating systems"
+   ]
+  },
+  "quant": {
+   "title": [
+    "quant",
+    "quantitative",
+    "trading",
+    "trader"
+   ],
+   "skills": [
+    "Quant / finance",
+    "C++",
+    "Python",
+    "Statistics",
+    "Data structures & algorithms"
+   ]
+  },
+  "swe": {
+   "title": [
+    "software",
+    "engineer",
+    "developer",
+    "swe"
+   ],
+   "skills": [
+    "Python",
+    "Java",
+    "C++",
+    "JavaScript",
+    "TypeScript",
+    "Go",
+    "SQL",
+    "Git",
+    "Data structures & algorithms",
+    "OOP",
+    "Linux",
+    "Testing",
+    "REST APIs",
+    "C#"
+   ]
+  }
+ }
+}

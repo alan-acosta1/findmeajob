@@ -29,6 +29,13 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
   - **Rate with AI** gives a score, matched and missing skills, and tips. Each job is rated once and saved.
     Pick the engine under Resume › AI rating: **Ollama** (free, runs on your computer) or your own
     **Claude API key** (Claude Haiku 5.5, about $0.0005 a rating).
+- **Tailor**: pick a rated job (or click **Tailor resume** in its details). **Tailor with AI** rewrites your resume
+  for that job using the rating's tips, as a list of before/after changes you accept or reject one by one.
+  The AI may only reword, reorder and emphasize what your resume already says; skills the job wants that
+  your resume doesn't show are listed under "Consider adding (only if true)" instead. Changes that quote text
+  not found in your resume are dropped. Copy the result or download it as .txt or .md. Each job keeps its own
+  tailored version; your saved resume only changes if you click **Make this my main resume** (with undo).
+  **Copy for Claude** does the same for free on claude.ai.
 
 ## Setting up Ollama (free local AI ratings)
 1. Install Ollama from https://ollama.com/download (Mac, Windows), or on Linux:
@@ -58,7 +65,7 @@ api.anthropic.com; it is never part of the site or this repository, so don't com
 ## Data
 Tracker data is saved in the browser (localStorage key `findmeajob.v1`), so it's per browser/device.
 Use Backup / Restore to move it. The resume (`findmeajob.resume`) and AI settings, key and saved ratings
-(`findmeajob.ai`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays
+(`findmeajob.ai`) and tailored versions (`findmeajob.tailored`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays
 even after the posting leaves the feed.
 
 ## Feed schema

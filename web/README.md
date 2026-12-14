@@ -31,17 +31,22 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
 ## Setting up Ollama (free local AI ratings)
 1. Install Ollama from https://ollama.com/download (Mac, Windows), or on Linux:
    `curl -fsSL https://ollama.com/install.sh | sh`
-2. Download a model: `ollama pull llama3.2` (about 2 GB). Slower computer: `llama3.2:1b`.
-   16 GB+ of memory: `qwen2.5:7b` rates better. Enter the same name in the app's Model box.
+2. Download a model: `ollama pull qwen3.5:4b` (about 4 GB, runs on any recent Mac).
+   16 GB+ of memory: `qwen3:8b` rates better. Enter the same name in the app's Model box.
 3. Allow the site to call Ollama by setting `OLLAMA_ORIGINS` to the site's address
    (for this site, `https://alan-acosta1.github.io`; the app shows the exact value for wherever it is hosted):
-   - Mac: `launchctl setenv OLLAMA_ORIGINS "https://alan-acosta1.github.io"`, then quit and reopen Ollama.
+   - Mac: in Terminal, stop any running Ollama with `pkill -f Ollama; pkill ollama`, then start it with
+     `OLLAMA_ORIGINS="https://alan-acosta1.github.io" ollama serve` and leave that Terminal open while you use the site.
+     Run both again after a reboot. "address already in use" means Ollama is still running (often the menu-bar
+     app reopened): run the `pkill` line again, then `ollama serve`. (Quitting and reopening the menu-bar app
+     doesn't reliably pick up the setting.)
    - Windows (PowerShell): `setx OLLAMA_ORIGINS "https://alan-acosta1.github.io"`, then quit Ollama from the tray and start it again.
    - Linux: `sudo systemctl edit ollama.service`, add
      `[Service]` and `Environment="OLLAMA_ORIGINS=https://alan-acosta1.github.io"`, then
      `sudo systemctl daemon-reload && sudo systemctl restart ollama`.
 4. In the app, Resume › AI rating › Ollama › **Test connection**. If the browser asks to allow access to
-   devices on your local network, allow it. Chrome, Edge and Firefox work; Safari may block the call.
+   devices on your local network, allow it. In Chrome, if it still fails: the icon left of the address bar ›
+   Site settings › Local network access › Allow, then reload. Chrome, Edge and Firefox work; Safari may block the call.
 
 ## Using your own Claude API key
 Create a key at https://platform.claude.com/settings/keys (set a low spend limit), then paste it in

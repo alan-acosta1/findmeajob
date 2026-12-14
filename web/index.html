@@ -142,26 +142,30 @@
       <div class="pbox" data-for="ollama">
         <div class="grid">
           <label>Ollama address<input id="ollamaUrl" placeholder="http://localhost:11434" autocomplete="off"></label>
-          <label>Model<input id="ollamaModel" placeholder="llama3.2" autocomplete="off" list="ollamaModels"></label>
+          <label>Model<input id="ollamaModel" placeholder="qwen3.5:4b" autocomplete="off" list="ollamaModels"></label>
         </div>
-        <datalist id="ollamaModels"><option value="llama3.2"><option value="llama3.2:1b"><option value="qwen2.5:3b"><option value="qwen2.5:7b"><option value="gemma3:4b"></datalist>
+        <datalist id="ollamaModels"><option value="qwen3.5:4b"><option value="qwen3:8b"></datalist>
         <div class="testrow"><button type="button" class="btn small" id="ollamaTest">Test connection</button> <span class="muted small" id="ollamaStatus"></span></div>
         <details class="howto">
           <summary>How to set up Ollama</summary>
           <ol>
             <li><b>Install Ollama</b> from <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a> (Mac, Windows), or on Linux run
               <code>curl -fsSL https://ollama.com/install.sh | sh</code></li>
-            <li><b>Download a model</b> in a terminal: <code>ollama pull llama3.2</code> (about 2 GB). On an older or slower computer use
-              <code>llama3.2:1b</code>; with 16 GB+ of memory, <code>qwen2.5:7b</code> gives better ratings. Put the same name in the Model box above.</li>
+            <li><b>Download a model</b> in a terminal: <code>ollama pull qwen3.5:4b</code> (about 4 GB, runs on any recent Mac). With 16 GB+ of memory,
+              <code>qwen3:8b</code> gives better ratings. Put the same name in the Model box above.</li>
             <li><b>Let this site talk to Ollama.</b> Ollama only answers web pages you allow, so set <code>OLLAMA_ORIGINS</code> to <code class="origin"></code>:
               <ul>
-                <li><b>Mac:</b> run <code>launchctl setenv OLLAMA_ORIGINS "<span class="origin"></span>"</code>, then quit Ollama from the menu bar and open it again. (Repeat after a restart, or add the line to your login items.)</li>
+                <li><b>Mac:</b> in Terminal, stop any running Ollama with <code>pkill -f Ollama; pkill ollama</code>, then start it with
+                  <code>OLLAMA_ORIGINS="<span class="origin"></span>" ollama serve</code> and leave that Terminal window open while you use the site.
+                  Run the same two commands again after a restart. If you see <i>address already in use</i>, Ollama is still running
+                  (often the menu-bar app reopened): run the <code>pkill</code> line again, then <code>ollama serve</code>.</li>
                 <li><b>Windows:</b> run <code>setx OLLAMA_ORIGINS "<span class="origin"></span>"</code> in PowerShell (or add it under Settings › "Edit environment variables for your account"), then quit Ollama from the system tray and start it again.</li>
                 <li><b>Linux:</b> run <code>sudo systemctl edit ollama.service</code>, add the two lines
                   <code>[Service]</code> and <code>Environment="OLLAMA_ORIGINS=<span class="origin"></span>"</code>, save, then
                   <code>sudo systemctl daemon-reload &amp;&amp; sudo systemctl restart ollama</code></li>
               </ul></li>
             <li><b>Test:</b> click Test connection above. If your browser asks to allow access to devices on your local network, allow it.
+              In Chrome, if it still fails: click the icon left of the address bar › Site settings › <b>Local network access</b> › <b>Allow</b>, then reload.
               Chrome, Edge and Firefox work; Safari may block a website from calling your computer.</li>
           </ol>
           <p class="muted small">Ratings run on your own computer, so nothing about your resume leaves it. A small model takes a few seconds per job and is less sharp than Claude.</p>

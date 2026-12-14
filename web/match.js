@@ -119,7 +119,7 @@ window.FMJMatch = (() => {
   }
 
   /* ---------- AI rating (own API key) ---------- */
-  const AI_DEFAULTS = { provider: 'none', apiKey: '', ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.2', ratings: {} };
+  const AI_DEFAULTS = { provider: 'none', apiKey: '', ollamaUrl: 'http://localhost:11434', ollamaModel: 'qwen3.5:4b', ratings: {} };
   function loadAI() {
     try {
       const a = JSON.parse(localStorage.getItem(AI_KEY));
@@ -230,7 +230,7 @@ window.FMJMatch = (() => {
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
     const got = ai.provider === 'ollama' ? await callOllama(job, desc) : await callClaude(job, desc);
     let out;
-    try { out = JSON.parse(got.text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Got an unreadable answer. Try again.'); }
+    try { out = JSON.parse(got.text.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Got an unreadable answer. Try again.'); }
     const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map(String);
     const res = {
       score: Math.max(0, Math.min(100, Math.round(+out.score || 0))), verdict: String(out.verdict || ''),

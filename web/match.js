@@ -37,7 +37,27 @@ window.FMJMatch = (() => {
 
   /* ---------- resume ---------- */
   const clean = (s) => String(s || '').replace(/\r/g, '').replace(/[ \t\f\v]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
-  let resume = null; // { text, name, saved, skills:Set }
+  let resume = null; // the active resume: { id, text, name, saved, skills:Set }
+  // Library of resumes: { active, items: [{ id, name, text, saved, fromJob? }] }. The active one is mirrored
+  // to RESUME_KEY, which everything else reads.
+  const LIB_KEY = 'findmeajob.resumes';
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function loadLib() {
+    try { const l = JSON.parse(localStorage.getItem(LIB_KEY)); if (l && Array.isArray(l.items)) return l; } catch { /* rebuild */ }
+    let r = null; try { r = JSON.parse(localStorage.getItem(RESUME_KEY)); } catch { /* none */ }
+    const lib = { active: null, items: [] };
+    if (r && r.text) { const id = newId(); lib.items.push({ id, name: niceName(r.name) || 'My resume', text: r.text, saved: r.saved || Date.now() }); lib.active = id; }
+    localStorage.setItem(LIB_KEY, JSON.stringify(lib));
+    return lib;
+  }
+  const niceName = (n) => String(n || '').replace(/\.(pdf|txt|md)$/i, '').trim();
+  const saveLib = (lib) => localStorage.setItem(LIB_KEY, JSON.stringify(lib));
+  function mirror(lib) {
+    const it = lib.items.find((x) => x.id === lib.active);
+    if (it) localStorage.setItem(RESUME_KEY, JSON.stringify({ id: it.id, text: it.text, name: it.name, saved: it.saved }));
+    else localStorage.removeItem(RESUME_KEY);
+    return loadResume();
+  }
   function loadResume() {
     scoreCache.clear();
     try {
@@ -46,13 +66,43 @@ window.FMJMatch = (() => {
     } catch {}
     resume = null; return null;
   }
+  /** Save text into the active resume (or create the first one). */
   function saveResume(text, name) {
     text = clean(text);
     if (!text) return clearResume();
-    localStorage.setItem(RESUME_KEY, JSON.stringify({ text, name: name || '', saved: Date.now() }));
-    return loadResume();
+    const lib = loadLib();
+    let it = lib.items.find((x) => x.id === lib.active);
+    if (!it) { it = { id: newId() }; lib.items.push(it); lib.active = it.id; }
+    Object.assign(it, { text, name: niceName(name) || it.name || 'My resume', saved: Date.now() });
+    saveLib(lib); return mirror(lib);
   }
-  function clearResume() { localStorage.removeItem(RESUME_KEY); resume = null; scoreCache.clear(); return null; }
+  /** Add a resume to the library; it becomes active only if use is true (or it's the first). */
+  function addResume(name, text, extra = {}) {
+    text = clean(text); if (!text) return null;
+    const lib = loadLib(), id = newId();
+    lib.items.push({ id, name: niceName(name) || 'Resume', text, saved: Date.now(), ...extra });
+    if (extra.use || !lib.active) lib.active = id;
+    delete lib.items[lib.items.length - 1].use;
+    saveLib(lib); mirror(lib); return id;
+  }
+  const findResumeByText = (text) => { const t = clean(text); return loadLib().items.find((x) => x.text === t)?.id || null; };
+  function updateResume(id, { name, text }) {
+    const lib = loadLib(), it = lib.items.find((x) => x.id === id); if (!it) return null;
+    if (name != null) it.name = niceName(name) || it.name;
+    if (text != null) { const t = clean(text); if (t) { it.text = t; it.saved = Date.now(); } }
+    saveLib(lib); return lib.active === id ? mirror(lib) : resume;
+  }
+  function useResume(id) { const lib = loadLib(); if (!lib.items.some((x) => x.id === id)) return resume; lib.active = id; saveLib(lib); return mirror(lib); }
+  function deleteResume(id) {
+    const lib = loadLib(); lib.items = lib.items.filter((x) => x.id !== id);
+    if (lib.active === id) lib.active = lib.items[0]?.id || null;
+    saveLib(lib); return mirror(lib);
+  }
+  /** Remove the active resume; the next one (if any) becomes active. */
+  function clearResume() { const lib = loadLib(); return lib.active ? deleteResume(lib.active) : (localStorage.removeItem(RESUME_KEY), loadResume()); }
+  const resumes = () => { const lib = loadLib(); return lib.items.map((x) => ({ ...x, active: x.id === lib.active })); };
+  // Name of the resume a rating or tailored version was made with (by its text hash), if it is still in the library.
+  const resumeNameFor = (hash) => resumes().find((x) => hashText(x.text) === hash)?.name || '';
 
   async function readFile(file) {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
@@ -171,16 +221,17 @@ window.FMJMatch = (() => {
   const settings = () => ({ provider: ai.provider, apiKey: ai.apiKey, ollamaUrl: ai.ollamaUrl, ollamaModel: ai.ollamaModel });
   const aiReady = () => (ai.provider === 'claude' && !!ai.apiKey) || ai.provider === 'ollama';
   // Ratings remember which resume they were made with; a new resume means a new rating.
-  const resumeHash = () => {
-    let h = 5381; const t = resume?.text || '';
+  function hashText(t = '') {
+    let h = 5381;
     for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
     return (h >>> 0).toString(36);
-  };
+  }
+  const resumeHash = () => hashText(resume?.text || '');
   const isCurrent = (r) => !!r && (!r.resume || r.resume === resumeHash());  // older ratings have no hash
   /** The saved rating for this job with the current resume, or null. */
-  const rating = (id) => (isCurrent(ai.ratings[id]) ? ai.ratings[id] : null);
+  const rating = (id) => (isCurrent(ai.ratings[id]) ? ai.ratings[id] : (ai.history?.[id] || []).find((r) => r.resume === resumeHash()) || null);
   /** A saved rating made with an earlier resume, or null. */
-  const oldRating = (id) => (ai.ratings[id] && !isCurrent(ai.ratings[id]) ? ai.ratings[id] : null);
+  const oldRating = (id) => (rating(id) ? null : ai.ratings[id] || null);
 
   const SCHEMA = {
     type: 'object', additionalProperties: false,
@@ -310,9 +361,14 @@ window.FMJMatch = (() => {
     const res = {
       score: Math.max(0, Math.min(100, Math.round(+out.score || 0))), verdict: String(out.verdict || ''),
       matched: list(out.matched, 8), missing: list(out.missing, 6), tips: list(out.tips, 3),
-      with_description: !!desc, by: got.by, resume: resumeHash(), at: new Date().toISOString(), tokens: got.tokens, cost: got.cost,
+      with_description: !!desc, by: got.by, resume: resumeHash(), resumeName: resume.name || '', at: new Date().toISOString(), tokens: got.tokens, cost: got.cost,
     };
     ai = loadAI();  // another tab may have added ratings meanwhile
+    const before = ai.ratings[job.id];
+    if (before && before.resume && before.resume !== res.resume) {  // keep the other resume's rating for when you switch back
+      ai.history = ai.history || {};
+      ai.history[job.id] = [before, ...(ai.history[job.id] || []).filter((r) => r.resume !== before.resume && r.resume !== res.resume)].slice(0, 5);
+    }
     ai.ratings[job.id] = res; saveAI();
     return res;
   }
@@ -416,7 +472,7 @@ window.FMJMatch = (() => {
     })).filter((c) => c.before.trim() && c.after.trim() && c.before.trim() !== c.after.trim());
     const changes = all.filter((c) => locate(text, c.before));  // only edits to text that is really there
     const t = {
-      resume: resumeHash(), base: text, instructions, refined: !!opts.text, prev: opts.prev || undefined, job: { company: job.company, title: job.title, url: job.url, location: job.location },
+      resume: resumeHash(), resumeName: resume.name || '', base: text, instructions, refined: !!opts.text, prev: opts.prev || undefined, job: { company: job.company, title: job.title, url: job.url, location: job.location },
       at: new Date().toISOString(), by: got.by, summary: String(out.summary || ''), changes,
       unplaced: all.filter((c) => !changes.includes(c)).map(({ before, after, why }) => ({ before, after, why })),
       skipped: all.length - changes.length, consider: (Array.isArray(out.consider_adding) ? out.consider_adding : []).slice(0, 6).map(String),
@@ -429,7 +485,7 @@ window.FMJMatch = (() => {
   const spent = () => Object.values(ai.ratings).reduce((s, r) => s + (r.cost || 0), 0);
 
   return {
-    loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
+    loadVocab, extract, readFile, loadResume, saveResume, clearResume, resumes, addResume, findResumeByText, updateResume, useResume, deleteResume, resumeNameFor, LIB_KEY, get resume() { return resume; },
     score, description, copyPrompt, rate, tailor, tailored, saveTailored, applyChanges, tailorCopyPrompt, tailorNote, saveTailorNote, tailoredIds: () => Object.keys(loadTailored()), resumeHash, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,

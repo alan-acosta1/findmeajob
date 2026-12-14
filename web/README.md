@@ -24,6 +24,10 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
   half, generic ones (Git, Agile, testing) less, and a related skill you have (Java for Kotlin, AWS for GCP) earns
   half credit. `~` means no description was found, so the score is estimated from the title. Sort by best match and
   filter by minimum match. Click a score for details; the details box shows the full description.
+- **Multiple resumes**: in the Resume box, **+ New resume** adds another (for example SWE and AI/ML), each with a
+  name. The active one scores the jobs; switch with the picker at the top. AI ratings are kept per resume, so
+  switching back brings them back. In the Tailor tab, **Save to my resumes** / **Save and use it** add a tailored
+  version to the list, linked to its job, where you can rename, edit, export as PDF or delete it.
 - **AI rating** (optional): in a job's match details (the description is filled in for you when the feed has it),
   - **Copy for Claude** (free) copies a prompt with your resume and the job and opens claude.ai to paste it.
   - **Rate with AI** gives a score, matched and missing skills, and tips. Each job is rated once and saved.
@@ -72,7 +76,7 @@ api.anthropic.com; it is never part of the site or this repository, so don't com
 ## Data
 Tracker data is saved in the browser (localStorage key `findmeajob.v1`), so it's per browser/device.
 Use Backup / Restore to move it. The resume (`findmeajob.resume`) and AI settings, key and saved ratings
-(`findmeajob.ai`) and tailored versions (`findmeajob.tailored`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays
+(`findmeajob.ai`) tailored versions (`findmeajob.tailored`) and the resume library (`findmeajob.resumes`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays
 even after the posting leaves the feed.
 
 ## Feed schema

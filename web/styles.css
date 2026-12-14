@@ -239,3 +239,8 @@ dialog.pdf[open] { display: flex; }
 .steer textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); resize: vertical; }
 .steerbtns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .steerbtns .muted { flex: 1; min-width: 200px; }
+.rlib { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 0 0 12px; }
+.rlib label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.rlib label.grow { flex: 1; min-width: 180px; }
+.rlib select, .rlib input { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.rquick { max-width: 200px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; }

@@ -17,6 +17,7 @@
     <button class="tab" data-view="applied" role="tab">Applied <span class="count" id="appliedCount">0</span></button>
   </nav>
   <div class="updated" id="updated"></div>
+  <select id="resumeQuick" class="rquick" title="Active resume: jobs are scored against it" hidden></select>
   <button class="btn small" id="resumeBtn" title="Your resume, for match scores">Resume</button>
 </header>
 
@@ -137,8 +138,13 @@
 <!-- Resume + AI settings -->
 <dialog id="resumeDialog">
   <form method="dialog" id="resumeForm">
-    <h2>Your resume</h2>
-    <p class="muted">Stays in this browser only. Used to score every job by the skills it shares with your resume.</p>
+    <h2>Your resumes</h2>
+    <p class="muted">Stay in this browser only. The active resume is used to score every job by the skills it shares with the posting. Keep several (for example SWE and AI/ML) and switch any time.</p>
+    <div class="rlib">
+      <label>Resume <select id="rPick"></select></label>
+      <button type="button" class="btn small" id="rNew">+ New resume</button>
+      <label class="grow">Name <input id="rName" placeholder="e.g. SWE, AI/ML, Tailored for Stripe" autocomplete="off"></label>
+    </div>
     <div class="grid">
       <label class="full">Upload a PDF or text file<input type="file" id="resumeFile" accept=".pdf,.txt,.md,application/pdf,text/plain"></label>
       <label class="full">…or paste it<textarea id="resumeText" rows="9" placeholder="Paste your resume text here"></textarea></label>
@@ -196,11 +202,11 @@
       <p class="muted small" id="aiSpent"></p>
     </details>
     <div class="actions">
-      <button type="button" class="btn ghost" id="resumeClear">Remove resume</button>
+      <button type="button" class="btn ghost" id="resumeClear">Delete this resume</button>
       <button type="button" class="btn ghost" id="resumePdf" title="Preview this text in a clean resume layout and save it as a PDF">PDF…</button>
       <span class="spacer"></span>
       <button type="button" class="btn ghost" id="resumeCancel">Cancel</button>
-      <button type="submit" class="btn primary">Save</button>
+      <button type="submit" class="btn primary" id="resumeSave">Save and use</button>
     </div>
   </form>
 </dialog>

@@ -350,13 +350,23 @@ window.FMJMatch = (() => {
       consider_adding: { type: 'array', items: { type: 'string' }, description: 'Up to 6 items, a few words each' },
     },
   };
-  const tailorUser = (job, desc) => {
+  // extra = { instructions, text }: the user's own steering, and the text to edit (the current tailored version when refining).
+  const tailorUser = (job, desc, extra = {}) => {
     const r = rating(job.id) || oldRating(job.id);
+    const ins = String(extra.instructions || '').trim().slice(0, 1500);
     return `${TAILOR_RULES}\n\n<job>\n${jobBlock(job, desc)}\n</job>\n\n` +
       (r ? `<earlier_review>\nScore ${r.score}. ${r.verdict}\nMissing: ${r.missing.join('; ')}\nTips: ${r.tips.join(' | ')}\n</earlier_review>\n\n` : '') +
-      `<resume>\n${resume.text.slice(0, RESUME_CHARS)}\n</resume>`;
+      (ins ? `<candidate_instructions>\n${ins}\n</candidate_instructions>\nFollow the candidate's instructions above. If one conflicts with the rules (for example, asks you to add a skill or number the resume doesn't show), follow the rules and mention it in the summary.\n\n` : '') +
+      `<resume>\n${String(extra.text || resume.text).slice(0, RESUME_CHARS)}\n</resume>`;
   };
-  const tailorCopyPrompt = (job, desc) => `${tailorUser(job, desc)}\n\nShow each edit as BEFORE / AFTER / WHY, then the full tailored resume, then a "Consider adding (only if true)" list.`;
+  const tailorCopyPrompt = (job, desc, extra) => `${tailorUser(job, desc, extra)}\n\nShow each edit as BEFORE / AFTER / WHY, then the full tailored resume, then a "Consider adding (only if true)" list.`;
+  const NOTES_KEY = 'findmeajob.tailorNotes';  // { [jobId]: instructions text }
+  const tailorNote = (id) => { try { return (JSON.parse(localStorage.getItem(NOTES_KEY)) || {})[id] || ''; } catch { return ''; } };
+  function saveTailorNote(id, text) {
+    let all = {}; try { all = JSON.parse(localStorage.getItem(NOTES_KEY)) || {}; } catch { /* reset */ }
+    if (text && text.trim()) all[id] = text; else delete all[id];
+    localStorage.setItem(NOTES_KEY, JSON.stringify(all));
+  }
   function loadTailored() { try { return JSON.parse(localStorage.getItem(TAILOR_KEY)) || {}; } catch { return {}; } }
   const tailored = (id) => loadTailored()[id] || null;
   function saveTailored(id, t) { const all = loadTailored(); if (t) all[id] = t; else delete all[id]; localStorage.setItem(TAILOR_KEY, JSON.stringify(all)); }
@@ -390,7 +400,8 @@ window.FMJMatch = (() => {
   async function tailor(job, desc, opts = {}) {
     if (!resume) throw new Error('Add your resume first.');
     if (!aiReady()) throw new Error('Choose an AI option in Resume settings first.');
-    const got = await callAI({ system: TAILOR_SYSTEM, user: tailorUser(job, desc), schema: TAILOR_SCHEMA, maxTokens: 4000, numCtx: 16384, think: false }, opts);
+    const text = opts.text || resume.text, instructions = String(opts.instructions || '').trim();
+    const got = await callAI({ system: TAILOR_SYSTEM, user: tailorUser(job, desc, { instructions, text }), schema: TAILOR_SCHEMA, maxTokens: 4000, numCtx: 16384, think: false }, opts);
     const out = looseJSON(got.text);
     const list = out && (out.changes || out.edits || out.suggestions);
     if (!Array.isArray(list)) {
@@ -403,9 +414,9 @@ window.FMJMatch = (() => {
       before: pick(c, ['before', 'original', 'old', 'from']), after: pick(c, ['after', 'revised', 'new', 'to', 'rewrite']),
       why: pick(c, ['why', 'reason', 'rationale']), ok: true,
     })).filter((c) => c.before.trim() && c.after.trim() && c.before.trim() !== c.after.trim());
-    const changes = all.filter((c) => locate(resume.text, c.before));  // only edits to text that is really there
+    const changes = all.filter((c) => locate(text, c.before));  // only edits to text that is really there
     const t = {
-      resume: resumeHash(), base: resume.text, job: { company: job.company, title: job.title, url: job.url, location: job.location },
+      resume: resumeHash(), base: text, instructions, refined: !!opts.text, prev: opts.prev || undefined, job: { company: job.company, title: job.title, url: job.url, location: job.location },
       at: new Date().toISOString(), by: got.by, summary: String(out.summary || ''), changes,
       unplaced: all.filter((c) => !changes.includes(c)).map(({ before, after, why }) => ({ before, after, why })),
       skipped: all.length - changes.length, consider: (Array.isArray(out.consider_adding) ? out.consider_adding : []).slice(0, 6).map(String),
@@ -419,7 +430,7 @@ window.FMJMatch = (() => {
 
   return {
     loadVocab, extract, readFile, loadResume, saveResume, clearResume, get resume() { return resume; },
-    score, description, copyPrompt, rate, tailor, tailored, saveTailored, applyChanges, tailorCopyPrompt, tailoredIds: () => Object.keys(loadTailored()), resumeHash, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
+    score, description, copyPrompt, rate, tailor, tailored, saveTailored, applyChanges, tailorCopyPrompt, tailorNote, saveTailorNote, tailoredIds: () => Object.keys(loadTailored()), resumeHash, rating, oldRating, ratedIds: () => Object.keys(ai.ratings), settings, setSettings, aiReady, testOllama,
     get ratedCount() { return Object.keys(ai.ratings).length; }, spent,
     reloadAI() { ai = loadAI(); }, RESUME_KEY, AI_KEY,
   };

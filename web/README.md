@@ -19,12 +19,43 @@ Serve the `web/` folder with GitHub Pages. The scraper's scheduled GitHub Action
   when due), contact/referral, resume version, notes, status history. Count tiles double as filters.
   Add jobs found elsewhere, export CSV, back up / restore as JSON.
 
+- **Resume match**: click **Add resume** (top right), upload a PDF or text file or paste it. Every job gets a
+  match score from the skills it shares with your resume (`~` means estimated from the title only, because the
+  feed has no description for that job). Sort by best match and filter by minimum match. Click a score for details.
+- **AI rating** (optional): in a job's match details,
+  - **Copy for Claude** (free) copies a prompt with your resume and the job and opens claude.ai to paste it.
+  - **Rate with AI** gives a score, matched and missing skills, and tips. Each job is rated once and saved.
+    Pick the engine under Resume › AI rating: **Ollama** (free, runs on your computer) or your own
+    **Claude API key** (Claude Haiku 5.5, about $0.0005 a rating).
+
+## Setting up Ollama (free local AI ratings)
+1. Install Ollama from https://ollama.com/download (Mac, Windows), or on Linux:
+   `curl -fsSL https://ollama.com/install.sh | sh`
+2. Download a model: `ollama pull llama3.2` (about 2 GB). Slower computer: `llama3.2:1b`.
+   16 GB+ of memory: `qwen2.5:7b` rates better. Enter the same name in the app's Model box.
+3. Allow the site to call Ollama by setting `OLLAMA_ORIGINS` to the site's address
+   (for this site, `https://alan-acosta1.github.io`; the app shows the exact value for wherever it is hosted):
+   - Mac: `launchctl setenv OLLAMA_ORIGINS "https://alan-acosta1.github.io"`, then quit and reopen Ollama.
+   - Windows (PowerShell): `setx OLLAMA_ORIGINS "https://alan-acosta1.github.io"`, then quit Ollama from the tray and start it again.
+   - Linux: `sudo systemctl edit ollama.service`, add
+     `[Service]` and `Environment="OLLAMA_ORIGINS=https://alan-acosta1.github.io"`, then
+     `sudo systemctl daemon-reload && sudo systemctl restart ollama`.
+4. In the app, Resume › AI rating › Ollama › **Test connection**. If the browser asks to allow access to
+   devices on your local network, allow it. Chrome, Edge and Firefox work; Safari may block the call.
+
+## Using your own Claude API key
+Create a key at https://platform.claude.com/settings/keys (set a low spend limit), then paste it in
+Resume › AI rating › Claude API key. The key is saved only in your browser's localStorage and sent only to
+api.anthropic.com; it is never part of the site or this repository, so don't commit it anywhere.
+
 ## Data
 Tracker data is saved in the browser (localStorage key `findmeajob.v1`), so it's per browser/device.
-Use Backup / Restore to move it. Each application keeps its own copy of the job's details, so it stays
+Use Backup / Restore to move it. The resume (`findmeajob.resume`) and AI settings, key and saved ratings
+(`findmeajob.ai`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays
 even after the posting leaves the feed.
 
 ## Feed schema
 `{ generated_at, jobs: [{ id, title, company, location, remote?, job_type: "internship"|"fulltime",
 role_category: "swe"|"ai_ml"|"data"|"other", url, date_posted: "YYYY-MM-DD", source, season?, salary?,
-sponsorship?, tags?, active? }] }`
+sponsorship?, tags?, skills?, active? }] }`. `skills` lists skill names found in the posting's description
+(Greenhouse, Lever and Ashby postings only); the vocabulary is `data/skills.json`.

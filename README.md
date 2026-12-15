@@ -2,6 +2,8 @@
 
 A personal job board for SWE / AI-ML / data **summer internships** and **new grad full-time** roles, plus an application tracker.
 
+- `server/`: optional FastAPI + Postgres backend that serves the site and adds **sign in with GitHub or Google**,
+  so the Applied tracker, hidden jobs and AI ratings follow you across devices. Setup and hosting: `server/README.md`.
 - `web/`: the site (job board + "Applied" tracker + resume match scores and optional AI ratings; see `web/README.md`). Open it through any static server, e.g. `python3 -m http.server -d web`, then visit http://localhost:8000.
 - `web/data/jobs.json`: the job feed, newest first. Rebuilt every 6 hours by GitHub Actions.
 - `pipeline/scrape.py`: the feed builder (Python standard library only).

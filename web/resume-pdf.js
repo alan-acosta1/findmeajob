@@ -80,15 +80,19 @@ window.FMJResumePDF = (() => {
       p { margin: 0 0 1pt; }
       ul { margin: 1pt 0 2pt; padding-left: 15pt; }
       li { margin: 0 0 1.5pt; padding-left: 1pt; break-inside: avoid; }
-    </style></head><body><div class="page"><div class="content">${body}</div></div><script>
-      // Shrink the text a little (down to 9pt) so the resume fits on one page, like a hand-tuned template.
-      (function () {
-        var c = document.querySelector('.content'), fs = 10.5, max = 10 * 96 - 4;  // 11in page minus 0.5in margins
-        function fit() { while (c.offsetHeight > max && fs > 9) { fs -= 0.25; document.documentElement.style.setProperty('--fs', fs + 'pt'); } }
-        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit); fit();
-      })();
-    <\/script></body></html>`;
+    </style></head><body><div class="page"><div class="content">${body}</div></div></body></html>`;
   }
 
-  return { parse, html };
+  // Shrink the text a little (down to 9pt) so the resume fits on one page, like a hand-tuned template.
+  // Run by the page on the preview frame's document once it loads (no script inside the frame, so the
+  // server's Content-Security-Policy can forbid inline scripts).
+  function fit(doc) {
+    const c = doc && doc.querySelector('.content'); if (!c) return;
+    let fs = 10.5; const max = 10 * 96 - 4;  // 11in page minus 0.5in margins
+    const run = () => { while (c.offsetHeight > max && fs > 9) { fs -= 0.25; doc.documentElement.style.setProperty('--fs', fs + 'pt'); } };
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(run);
+    run();
+  }
+
+  return { parse, html, fit };
 })();

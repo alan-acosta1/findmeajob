@@ -686,7 +686,9 @@
   function openPdf(text, j) {
     const name = window.FMJResumePDF.parse(text).name || 'Resume';
     const title = `${name} Resume${j ? ` - ${j.company}` : ''}`;
-    $('#pdfFrame').srcdoc = window.FMJResumePDF.html(text, title);
+    const frame = $('#pdfFrame');
+    frame.onload = () => window.FMJResumePDF.fit(frame.contentDocument);
+    frame.srcdoc = window.FMJResumePDF.html(text, title);
     pdlg.showModal();
   }
   $('#pdfPrint').onclick = () => { const w = $('#pdfFrame').contentWindow; w.focus(); w.print(); };

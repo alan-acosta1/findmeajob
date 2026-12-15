@@ -18,7 +18,7 @@ os.environ.setdefault("BASE_URL", "http://testserver")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from server.app import auth, db  # noqa: E402
+from server.app import auth, db, ratelimit, security  # noqa: E402
 from server.app.main import app  # noqa: E402
 
 
@@ -27,6 +27,7 @@ def client():
     db.open_pool(TEST_DB)
     with db.conn() as c:
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+    ratelimit.limiter.reset()
     with TestClient(app) as tc:
         yield tc
     db.close_pool()
@@ -149,3 +150,60 @@ def test_github_oauth_flow(client, monkeypatch):
     me = client.get("/api/me").json()["user"]
     assert me["email"] == "alan@example.com" and me["name"] == "Alan A"
     assert client.get("/auth/google/login").status_code == 404  # not configured
+
+
+def test_rate_limits(client, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(ratelimit.limiter, "clock", lambda: now[0])
+    # sign-in: 20 a minute per IP
+    for _ in range(ratelimit.AUTH.limit):
+        assert client.get("/auth/github/login", follow_redirects=False).status_code == 302
+    r = client.get("/auth/github/login", follow_redirects=False)
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+    # the site itself is never limited
+    assert client.get("/").status_code == 200
+    # a minute later it works again
+    now[0] += 61
+    assert client.get("/auth/github/login", follow_redirects=False).status_code == 302
+
+    # writes: 120 a minute per signed-in browser
+    sign_in(client)
+    for i in range(ratelimit.WRITE.limit):
+        assert client.put(f"/api/hidden/j{i}").status_code == 200
+    assert client.put("/api/hidden/one-more").status_code == 429
+    assert client.get("/api/state").status_code == 200  # reads have their own budget
+
+
+def test_import_limit(client):
+    sign_in(client)
+    for _ in range(ratelimit.IMPORT.limit):
+        assert client.post("/api/import", json={}).status_code == 200
+    assert client.post("/api/import", json={}).status_code == 429
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "strict-transport-security" not in r.headers  # http in tests; only sent over https
+    assert client.get("/api/config").headers["x-frame-options"] == "DENY"
+    assert "content-security-policy" not in client.get("/api/docs").headers
+
+
+def test_unknown_host_refused(client):
+    assert client.get("/api/config", headers={"Host": "evil.test"}).status_code == 400
+    assert client.get("/healthz", headers={"Host": "10.0.0.5:10000"}).status_code == 200
+
+
+def test_body_size_limit(client):
+    sign_in(client)
+    big = {**APP, "notes": "x" * (security.DEFAULT_LIMIT + 10)}
+    assert client.put("/api/applications/u1", json=big).status_code == 413
+    # import allows more
+    ok = {"applications": [{**APP, "uid": f"u{i}", "notes": "x" * 1000} for i in range(300)]}
+    assert client.post("/api/import", json=ok).status_code == 200
+    def chunks():
+        yield b"{}"
+    assert client.post("/api/import", content=chunks(), headers={"content-type": "application/json"}).status_code == 411

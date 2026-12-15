@@ -1,7 +1,8 @@
 /* findmeajob: job board + application tracker. Plain JS, no build step.
  * Feed: data/jobs.json  ->  { generated_at, jobs: [{ id, title, company, location, remote, job_type,
  *        role_category, url, date_posted, source, season?, salary?, sponsorship?, tags?, active? }] }
- * Tracker data lives in localStorage (use Backup/Restore to move it between browsers). */
+ * Tracker data lives in localStorage (use Backup/Restore to move it between browsers). When the site is served
+ * by the server in server/ and you sign in, account.js also keeps it in your account. */
 (() => {
   'use strict';
 
@@ -37,7 +38,7 @@
     return { applications: [], hidden: [] };
   }
   let db = load();
-  const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(db));
+  const save = () => { localStorage.setItem(STORE_KEY, JSON.stringify(db)); window.FMJAccount?.changed(db); };
 
   /* ---------- state ---------- */
   let feed = { generated_at: null, jobs: [] };
@@ -743,6 +744,14 @@
   });
   // Refresh the feed every 30 minutes while the page is open.
   setInterval(loadFeed, 30 * 60 * 1000);
+
+  // Accounts (only when served by the FastAPI server): load the account's tracker into the page.
+  window.FMJAccount?.init({
+    getDb: () => db,
+    setDb: (d) => { db = { hidden: [], ...d }; localStorage.setItem(STORE_KEY, JSON.stringify(db)); render(); },
+    reloadAI: () => { M.reloadAI(); if (feed.jobs.length) render(); },
+    toast,
+  });
 
   M.loadVocab().then(() => M.loadResume()).catch((e) => console.warn('skills vocabulary', e))
     .finally(() => { if (M.resume) { ui.sort = 'match'; $('#sort').value = 'match'; } loadFeed(); });

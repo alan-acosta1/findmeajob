@@ -1,0 +1,27 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
+# The database is not created here: use Neon's free plan (Render's free Postgres is deleted after 30 days)
+# and paste its connection string into DATABASE_URL. See server/README.md.
+services:
+  - type: web
+    name: findmeajob
+    runtime: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: uvicorn server.app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /healthz
+    autoDeploy: true            # the feed Action commits every 6 hours, so the site redeploys with fresh jobs
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.1"
+      - key: DATABASE_URL
+        sync: false
+      - key: BASE_URL
+        sync: false             # e.g. https://findmeajob.onrender.com
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

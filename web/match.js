@@ -370,6 +370,7 @@ window.FMJMatch = (() => {
       ai.history[job.id] = [before, ...(ai.history[job.id] || []).filter((r) => r.resume !== before.resume && r.resume !== res.resume)].slice(0, 5);
     }
     ai.ratings[job.id] = res; saveAI();
+    window.FMJAccount?.rated(job.id, res);  // signed in: keep it in the account too
     return res;
   }
   const callAI = (req, opts) => (ai.provider === 'ollama' ? callOllama(req, opts) : callClaude(req));

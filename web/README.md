@@ -74,6 +74,9 @@ Resume › AI rating › Claude API key. The key is saved only in your browser's
 api.anthropic.com; it is never part of the site or this repository, so don't commit it anywhere.
 
 ## Data
+Signed in (only when the site is served by `server/`): applications, hidden jobs and AI ratings are also saved to
+your account in Postgres. See `server/README.md`.
+
 Tracker data is saved in the browser (localStorage key `findmeajob.v1`), so it's per browser/device.
 Use Backup / Restore to move it. The resume (`findmeajob.resume`) and AI settings, key and saved ratings
 (`findmeajob.ai`) tailored versions (`findmeajob.tailored`) and the resume library (`findmeajob.resumes`) are kept in the same browser storage, separate from backups. Each application keeps its own copy of the job's details, so it stays

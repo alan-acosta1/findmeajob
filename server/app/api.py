@@ -88,9 +88,10 @@ class RatingItem(Rating):
 
 
 class ImportBody(BaseModel):
-    applications: list[Application] = []
-    hidden: list[str] = []
-    ratings: list[RatingItem] = []
+    # Caps keep one request from being enormous; far above what a real tracker holds.
+    applications: list[Application] = Field([], max_length=5000)
+    hidden: list[str] = Field([], max_length=20000)
+    ratings: list[RatingItem] = Field([], max_length=20000)
 
 
 # ---------- SQL ----------

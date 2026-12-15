@@ -16,6 +16,9 @@ class Settings:
     github_client_secret: str = field(default_factory=lambda: os.environ.get("GITHUB_CLIENT_SECRET", ""))
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", ""))
     google_client_secret: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_SECRET", ""))
+    # Other host names the site answers to besides BASE_URL's, comma-separated (e.g. a custom domain).
+    extra_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
+        h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()))
     session_days: int = field(default_factory=lambda: int(os.environ.get("SESSION_DAYS", "30")))
     web_dir: Path = field(default_factory=lambda: Path(os.environ.get("WEB_DIR", ROOT / "web")))
 

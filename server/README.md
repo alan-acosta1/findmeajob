@@ -9,6 +9,8 @@ The site still works on GitHub Pages without this server: the Sign in button jus
 ```
 server/
   app/main.py        the app: static site + routers + a same-origin check on writes (CSRF)
+  app/security.py    security headers, allowed host names, request size limit
+  app/ratelimit.py   per-IP and per-account request limits
   app/auth.py        OAuth login/callback for GitHub and Google, session cookies
   app/api.py         /api/* endpoints, all plain SQL
   app/db.py          connection pool + migration runner
@@ -81,6 +83,19 @@ GitHub Pages can keep running as a read-only copy, or turn it off under Settings
 4. It makes a random session token, stores its SHA-256 in `sessions`, and sets the token in an `HttpOnly`,
    `SameSite=Lax` cookie (`Secure` on https). Every `/api` call looks the session up.
 5. Writes whose `Origin` isn't this site are refused, so another website can't use your cookie.
+
+## Protection
+Requests pass through these layers in order (`app/main.py`):
+
+| Layer | What it stops |
+|---|---|
+| **Security headers** (`security.py`) | `Content-Security-Policy` lets the page run only our own scripts and talk only to this site, api.anthropic.com and Ollama on localhost, so injected HTML can't load or send anything elsewhere. `frame-ancestors 'none'` / `X-Frame-Options: DENY` stop other sites framing the page (clickjacking). `nosniff` stops the browser treating a file as another type. `Referrer-Policy` sends other sites only the domain. `Permissions-Policy` turns off camera, mic and location. `Strict-Transport-Security` (https only) makes browsers always use https. |
+| **Allowed hosts** (Starlette's `TrustedHostMiddleware`) | Requests whose `Host` isn't BASE_URL's domain (or `ALLOWED_HOSTS`) get 400. `/healthz` is exempt for the host's health checks. |
+| **Size limit** | Bodies over 256 KB (5 MB for `/api/import`) get 413 before they're read. |
+| **Rate limits** (`ratelimit.py`) | 429 with `Retry-After` past: 300 requests/min per IP overall; 20 sign-in requests/min per IP; per signed-in browser 120 reads/min, 120 saves/min and 10 imports/hour. Counters are in memory, so they reset on restart and are per instance. |
+| **Same-origin writes** | POST/PUT/DELETE from another website's page get 403 (CSRF). |
+
+Ollama on another machine (not localhost) would be blocked by the CSP's `connect-src`; add its address there if you need that.
 
 ## Syncing (web/account.js)
 - First sign-in on a browser uploads what it already had (`POST /api/import`); the account's copy wins on conflicts.

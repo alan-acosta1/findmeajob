@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api, auth, db
+from . import api, auth, db, ratelimit, security
 from .config import settings
 
 
@@ -41,6 +41,14 @@ async def same_origin_writes(request: Request, call_next):
         if origin and origin != _origin(settings.base_url):
             return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
     return await call_next(request)
+
+
+# Middleware wraps the app like layers of an onion: the one added LAST sees each request FIRST.
+# So a request goes: security headers -> allowed host -> size limit -> rate limit -> same-origin check -> route.
+app.middleware("http")(ratelimit.middleware)
+app.add_middleware(security.BodySizeLimit)
+app.add_middleware(security.TrustedHosts, allowed_hosts=security.allowed_hosts())
+app.add_middleware(security.SecurityHeaders)
 
 
 @app.get("/healthz")

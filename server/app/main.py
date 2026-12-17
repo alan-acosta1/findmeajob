@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -38,17 +39,26 @@ async def same_origin_writes(request: Request, call_next):
     Browsers always send Origin on cross-site POST/PUT/DELETE, so a mismatch means another site."""
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
-        if origin and origin != _origin(settings.base_url):
+        if origin and origin not in (_origin(settings.base_url), settings.frontend_origin):
             return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
     return await call_next(request)
 
 
 # Middleware wraps the app like layers of an onion: the one added LAST sees each request FIRST.
-# So a request goes: security headers -> allowed host -> size limit -> rate limit -> same-origin check -> route.
+# So a request goes: CORS -> security headers -> allowed host -> size limit -> rate limit -> same-origin check -> route.
 app.middleware("http")(ratelimit.middleware)
 app.add_middleware(security.BodySizeLimit)
 app.add_middleware(security.TrustedHosts, allowed_hosts=security.allowed_hosts())
 app.add_middleware(security.SecurityHeaders)
+if settings.frontend_origin:
+    # CORS: let pages from FRONTEND_URL's origin (e.g. https://alan-acosta1.github.io) call this API.
+    # Browsers block cross-site fetch() unless the server answers with these headers. No cookies are
+    # involved (allow_credentials=False): those pages send the session token in the Authorization header.
+    app.add_middleware(
+        CORSMiddleware, allow_origins=[settings.frontend_origin], allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"],
+        max_age=600,
+    )
 
 
 @app.get("/healthz")

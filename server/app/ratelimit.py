@@ -77,8 +77,9 @@ def rules_for(request: Request) -> list[tuple[Rule, str]]:
     if not (path.startswith("/api/") or path.startswith("/auth/")):
         return []  # the static site isn't limited
     ip = client_ip(request)
-    # Key per signed-in browser by its session cookie (hashed, so raw tokens aren't kept in memory).
-    cookie = request.cookies.get("fmj_session")
+    # Key per signed-in browser by its session token (header or cookie) (hashed, so raw tokens aren't kept in memory).
+    auth = request.headers.get("authorization", "")
+    cookie = auth[7:].strip() if auth[:7].lower() == "bearer " else request.cookies.get("fmj_session")
     who = "s:" + hashlib.sha256(cookie.encode()).hexdigest()[:32] if cookie else "ip:" + ip
     rules = [(PER_IP, ip)]
     if path.startswith("/auth/") and path != "/auth/logout":

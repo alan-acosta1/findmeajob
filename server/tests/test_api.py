@@ -15,10 +15,12 @@ pytestmark = pytest.mark.skipif(not TEST_DB, reason="set TEST_DATABASE_URL to a 
 os.environ.setdefault("GITHUB_CLIENT_ID", "gh-id")
 os.environ.setdefault("GITHUB_CLIENT_SECRET", "gh-secret")
 os.environ.setdefault("BASE_URL", "http://testserver")
+os.environ.setdefault("FRONTEND_URL", "https://pages.test/findmeajob/")  # the site on another domain, like GitHub Pages
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from server.app import auth, db, ratelimit, security  # noqa: E402
+from server.app.config import settings  # noqa: E402
 from server.app.main import app  # noqa: E402
 
 
@@ -146,8 +148,15 @@ def test_github_oauth_flow(client, monkeypatch):
     assert bad.status_code == 400
 
     ok = client.get(f"/auth/github/callback?code=the-code&state={state}", follow_redirects=False)
-    assert ok.status_code == 302 and ok.headers["location"] == "/?signin=ok"
-    me = client.get("/api/me").json()["user"]
+    assert ok.status_code == 302
+    back, _, frag = ok.headers["location"].partition("#login=")
+    assert back == "https://pages.test/findmeajob/" and frag
+    assert "fmj_session" not in ok.cookies  # cross-site: no cookie, a one-time code instead
+    client.cookies.clear()
+
+    tok = client.post("/auth/exchange", json={"code": frag}, headers={"Origin": "https://pages.test"}).json()["token"]
+    assert client.post("/auth/exchange", json={"code": frag}).status_code == 400  # one use only
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {tok}"}).json()["user"]
     assert me["email"] == "alan@example.com" and me["name"] == "Alan A"
     assert client.get("/auth/google/login").status_code == 404  # not configured
 
@@ -207,3 +216,45 @@ def test_body_size_limit(client):
     def chunks():
         yield b"{}"
     assert client.post("/api/import", content=chunks(), headers={"content-type": "application/json"}).status_code == 411
+
+
+def test_cookie_mode_when_pages_are_served_here(client, monkeypatch):
+    monkeypatch.setattr(auth.httpx, "AsyncClient", _fake_github())
+    object.__setattr__(settings, "frontend_url", "")
+    try:
+        state = parse_qs(urlsplit(client.get("/auth/github/login", follow_redirects=False).headers["location"]).query)["state"][0]
+        ok = client.get(f"/auth/github/callback?code=the-code&state={state}", follow_redirects=False)
+        assert ok.headers["location"] == "/?signin=ok"
+        assert client.get("/api/me").json()["user"]["name"] == "Alan A"
+    finally:
+        object.__setattr__(settings, "frontend_url", "https://pages.test/findmeajob/")
+
+
+def _fake_github():
+    def handler(req: httpx.Request):
+        if req.url.path == "/login/oauth/access_token":
+            return httpx.Response(200, json={"access_token": "tok"})
+        if req.url.path == "/user":
+            return httpx.Response(200, json={"id": 42, "login": "alan", "name": "Alan A", "avatar_url": ""})
+        return httpx.Response(200, json=[{"email": "alan@example.com", "primary": True, "verified": True}])
+    real = httpx.AsyncClient
+    return lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+
+
+def test_cors_and_bearer_from_pages(client):
+    uid = auth.upsert_user("github", "7", "p@example.com", "P", "")
+    tok = auth.create_session(uid)
+    pre = client.options("/api/hidden/j1", headers={
+        "Origin": "https://pages.test", "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "authorization,content-type"})
+    assert pre.status_code == 200 and pre.headers["access-control-allow-origin"] == "https://pages.test"
+    r = client.put("/api/hidden/j1", headers={"Origin": "https://pages.test", "Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "https://pages.test"
+    assert client.get("/api/state", headers={"Authorization": f"Bearer {tok}"}).json()["hidden"] == ["j1"]
+    # other sites get no CORS permission, and their writes are refused
+    bad = client.options("/api/hidden/j1", headers={"Origin": "https://evil.test", "Access-Control-Request-Method": "PUT"})
+    assert "access-control-allow-origin" not in bad.headers
+    assert client.put("/api/hidden/j2", headers={"Origin": "https://evil.test", "Authorization": f"Bearer {tok}"}).status_code == 403
+    # sign out ends the token
+    client.post("/auth/logout", headers={"Origin": "https://pages.test", "Authorization": f"Bearer {tok}"})
+    assert client.get("/api/me", headers={"Authorization": f"Bearer {tok}"}).json()["user"] is None

@@ -9,14 +9,16 @@ services:
     buildCommand: pip install -r server/requirements.txt
     startCommand: uvicorn server.app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
     healthCheckPath: /healthz
-    autoDeploy: true            # the feed Action commits every 6 hours, so the site redeploys with fresh jobs
+    autoDeploy: true
+    buildFilter:                # redeploy only when the server changes, not on every 6-hourly feed commit
+      paths: ["server/**", "render.yaml"]
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.1"
       - key: DATABASE_URL
         sync: false
-      - key: BASE_URL
-        sync: false             # e.g. https://findmeajob.onrender.com
+      - key: FRONTEND_URL         # the site's pages, on GitHub Pages; sign-in returns there
+        value: https://alan-acosta1.github.io/findmeajob/
       - key: ALLOWED_HOSTS
         sync: false             # optional: extra domains, comma-separated
       - key: GITHUB_CLIENT_ID

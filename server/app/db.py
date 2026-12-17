@@ -21,7 +21,9 @@ pool: ConnectionPool | None = None
 def open_pool(url: str | None = None) -> ConnectionPool:
     global pool
     # min_size=1 keeps one connection warm; managed hosts (Neon, Render) cap connections, so stay small.
-    pool = ConnectionPool(url or settings.database_url, min_size=1, max_size=5, kwargs={"row_factory": dict_row}, open=True)
+    # prepare_threshold=None: no server-side prepared statements, which connection poolers like Neon's
+    # "-pooler" address (PgBouncer) may not keep between queries.
+    pool = ConnectionPool(url or settings.database_url, min_size=1, max_size=5, kwargs={"row_factory": dict_row, "prepare_threshold": None}, open=True)
     return pool
 
 

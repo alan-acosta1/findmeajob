@@ -60,18 +60,27 @@ Add a new file such as `migrations/002_add_salary.sql` with `ALTER TABLE ...`. E
 transaction, the next time the app starts; `schema_migrations` records which ones ran. Don't edit a file
 that has already run anywhere.
 
-## Put it online (free): Neon + Render
-1. **Database:** sign up at https://neon.com (free plan), create a project, copy the connection string
-   (`postgresql://...neon.tech/neondb?sslmode=require`).
-2. **App:** https://render.com › New › Blueprint › this repository. It reads `render.yaml`. Fill in the
-   environment variables: `DATABASE_URL` from Neon, `BASE_URL` with the address Render gives you
-   (e.g. `https://findmeajob.onrender.com`), and the OAuth ids and secrets.
-3. **OAuth apps:** make a second GitHub OAuth app (and/or add a redirect URI in Google) for the live address:
-   `https://<your-app>.onrender.com/auth/github/callback` and `.../auth/google/callback`.
-4. The free Render instance sleeps after about 15 minutes without visits, so the first visit after that
-   takes up to a minute. The feed Action's commits every 6 hours redeploy it with fresh jobs.
+## Put it online (free): pages on GitHub Pages, API on Render, database on Neon
+The pages stay on GitHub Pages; Render runs only this server. `web/config.js` says where the API is
+(`window.FMJ_API_BASE`), and `FRONTEND_URL` (already in `render.yaml`) tells the server where the pages are,
+so it lets them call it (CORS) and sends you back there after signing in.
 
-GitHub Pages can keep running as a read-only copy, or turn it off under Settings › Pages.
+1. **Database (Neon):** sign up at https://neon.com, create a project, and copy its connection string
+   (`postgresql://...neon.tech/neondb?sslmode=require`).
+2. **Server (Render):** https://dashboard.render.com › New › Blueprint › connect GitHub › pick this repository.
+   It reads `render.yaml` and asks for the secret values: paste `DATABASE_URL` from Neon; leave the OAuth
+   ones empty for now if you don't have them yet. Create it, wait for the deploy, and note the address,
+   e.g. `https://findmeajob.onrender.com`. `https://<address>/api/config` should answer `{"providers":[]}`.
+3. **GitHub OAuth app:** https://github.com/settings/developers › New OAuth App. Homepage URL
+   `https://alan-acosta1.github.io/findmeajob/`, callback URL `https://<render address>/auth/github/callback`.
+   Generate a client secret, then put both in the Render service › Environment (`GITHUB_CLIENT_ID`,
+   `GITHUB_CLIENT_SECRET`) and save; Render restarts it. Google is the same with `/auth/google/callback`.
+4. **Point the pages at it:** set `window.FMJ_API_BASE = 'https://<render address>';` in `web/config.js`
+   and push. The Pages workflow publishes it.
+
+Render redeploys only when `server/` or `render.yaml` change. The free instance sleeps after about
+15 minutes without requests, so the first visit after that waits up to a minute before Sign in appears;
+the job board itself loads from Pages right away.
 
 ## How sign-in works
 1. `/auth/github/login` redirects to GitHub with a random `state`, which is also put in a 10-minute cookie.
@@ -83,6 +92,10 @@ GitHub Pages can keep running as a read-only copy, or turn it off under Settings
 4. It makes a random session token, stores its SHA-256 in `sessions`, and sets the token in an `HttpOnly`,
    `SameSite=Lax` cookie (`Secure` on https). Every `/api` call looks the session up.
 5. Writes whose `Origin` isn't this site are refused, so another website can't use your cookie.
+6. When the pages are on another domain (`FRONTEND_URL`, e.g. GitHub Pages), browsers won't send this server's
+   cookie from there. So step 4 changes: the callback redirects to `FRONTEND_URL#login=<one-time code>`. The
+   page sends the code to `POST /auth/exchange` (it works once, for 2 minutes) and gets a session token, keeps it
+   in localStorage, and sends it as `Authorization: Bearer <token>` on each call. CORS lets only that origin call the API.
 
 ## Protection
 Requests pass through these layers in order (`app/main.py`):

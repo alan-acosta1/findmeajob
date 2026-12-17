@@ -7,7 +7,11 @@ The flow, for either provider:
   3. The server swaps the code for an access token (this is where the client secret is used; it never
                               reaches the browser), asks the provider who the person is, finds or creates the
                               user row, and starts a session.
-  4. The session is a random token in an HttpOnly cookie. Postgres stores only its SHA-256.
+  4. The session is a random token. Postgres stores only its SHA-256.
+     - Same domain (this server also serves the pages): the token goes in an HttpOnly cookie.
+     - Pages on another domain (FRONTEND_URL, e.g. GitHub Pages): browsers won't send this server's cookie
+       from there, so the callback redirects to FRONTEND_URL#login=<one-time code>, and the page trades the
+       code for the token at POST /auth/exchange and sends it as "Authorization: Bearer <token>".
 """
 import hashlib
 import secrets
@@ -16,7 +20,8 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
 from . import db
 from .config import settings
@@ -65,8 +70,16 @@ def create_session(user_id: int) -> str:
     return token
 
 
+def session_token(request: Request) -> str | None:
+    """The session token from "Authorization: Bearer ..." or else the cookie."""
+    auth = request.headers.get("authorization", "")
+    if auth[:7].lower() == "bearer ":
+        return auth[7:].strip() or None
+    return request.cookies.get(SESSION_COOKIE)
+
+
 def user_from_request(request: Request) -> dict | None:
-    token = request.cookies.get(SESSION_COOKIE)
+    token = session_token(request)
     if not token:
         return None
     with db.conn() as c:
@@ -154,7 +167,8 @@ async def callback(provider: str, request: Request, code: str = "", state: str =
     client_id, client_secret = _client(provider)
     expected = request.cookies.get(STATE_COOKIE)
     if error:
-        return RedirectResponse("/?signin=cancelled", status_code=302)
+        back = f"{settings.frontend_url}#signin=cancelled" if settings.frontend_url else "/?signin=cancelled"
+        return RedirectResponse(back, status_code=302)
     if not code or not expected or not secrets.compare_digest(state, expected):
         raise HTTPException(400, "Sign-in expired or came from somewhere else. Please try again.")
     async with httpx.AsyncClient(timeout=15, headers={"Accept": "application/json", "User-Agent": "findmeajob"}) as http:
@@ -167,18 +181,46 @@ async def callback(provider: str, request: Request, code: str = "", state: str =
             raise HTTPException(400, "The provider didn't accept the sign-in. Please try again.")
         provider_user_id, email, name, avatar = await _profile(provider, http, access_token)
     user_id = upsert_user(provider, provider_user_id, email, name, avatar)
-    resp = RedirectResponse("/?signin=ok", status_code=302)
-    _set_cookie(resp, SESSION_COOKIE, create_session(user_id), max_age=settings.session_days * 86400)
+    if settings.frontend_url:
+        # The fragment (#...) never leaves the browser, so the code isn't in any server's logs.
+        resp = RedirectResponse(f"{settings.frontend_url}#login={create_login_code(user_id)}", status_code=302)
+    else:
+        resp = RedirectResponse("/?signin=ok", status_code=302)
+        _set_cookie(resp, SESSION_COOKIE, create_session(user_id), max_age=settings.session_days * 86400)
     resp.delete_cookie(STATE_COOKIE, path="/")
     return resp
 
 
+def create_login_code(user_id: int) -> str:
+    code = secrets.token_urlsafe(24)
+    with db.conn() as c:
+        c.execute("DELETE FROM login_codes WHERE expires_at < now()")
+        c.execute("INSERT INTO login_codes (code_hash, user_id, expires_at) VALUES (%s, %s, now() + interval '2 minutes')",
+                  (_hash(code), user_id))
+    return code
+
+
+class Exchange(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/auth/exchange")
+def exchange(body: Exchange):
+    """Trade a one-time sign-in code for a session token. Each code works once."""
+    with db.conn() as c:
+        row = c.execute("DELETE FROM login_codes WHERE code_hash = %s AND expires_at > now() RETURNING user_id",
+                        (_hash(body.code),)).fetchone()
+    if not row:
+        raise HTTPException(400, "Sign-in code expired or already used. Please sign in again.")
+    return {"token": create_session(row["user_id"]), "expires_in": settings.session_days * 86400}
+
+
 @router.post("/auth/logout")
 def logout(request: Request):
-    token = request.cookies.get(SESSION_COOKIE)
+    token = session_token(request)
     if token:
         with db.conn() as c:
             c.execute("DELETE FROM sessions WHERE token_hash = %s", (_hash(token),))
-    resp = RedirectResponse("/", status_code=303)
+    resp = JSONResponse({"ok": True})
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp

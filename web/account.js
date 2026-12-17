@@ -1,8 +1,13 @@
 /* findmeajob accounts: sign in with GitHub or Google and keep the Applied tracker, hidden jobs and
  * AI ratings in your account (Postgres, through the FastAPI server in server/).
  *
- * Works only when the site is served by that server. On a static host (GitHub Pages) /api doesn't
- * exist, so nothing shows and the app keeps everything in localStorage exactly as before.
+ * The API is either the server that serves these pages, or the one named in config.js (FMJ_API_BASE),
+ * for example the site on GitHub Pages and the API on Render. With no API reachable, nothing shows and
+ * the app keeps everything in localStorage exactly as before.
+ *
+ * Signing in on another domain: the server sends the browser back here with #login=<one-time code>;
+ * we trade it at POST /auth/exchange for a session token, keep that in localStorage and send it as
+ * "Authorization: Bearer <token>". (A cookie from the API's domain wouldn't be sent from this one.)
  *
  * How syncing works:
  *  - The first time a browser signs in to an account, what it had locally is uploaded (POST /api/import);
@@ -15,6 +20,10 @@ window.FMJAccount = (() => {
   'use strict';
   const SYNCED_USER_KEY = 'findmeajob.account';   // id of the account this browser last synced with
   const AI_KEY = 'findmeajob.ai';
+  const TOKEN_KEY = 'findmeajob.token';
+  const BASE = String(window.FMJ_API_BASE || '').replace(/\/+$/, '');   // '' = same server as the pages
+  const url = (path) => (BASE ? `${BASE}/${path}` : path);
+  const token = () => localStorage.getItem(TOKEN_KEY);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   let host = null;     // { getDb, setDb, reloadAI, toast } from app.js
@@ -25,12 +34,14 @@ window.FMJAccount = (() => {
   let pending = 0, failed = false, lastPull = 0;
 
   async function api(path, opts = {}) {
-    const r = await fetch(path, {
+    const t = token();
+    const r = await fetch(url(path), {
       credentials: 'same-origin', ...opts,
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(opts.headers || {}) },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
-    if (r.status === 401) { user = null; renderButton(); throw new Error('Signed out'); }
+    if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); user = null; renderButton(); throw new Error('Signed out'); }
+    if (r.status === 429) throw new Error('Too many requests, try again in a minute');
     if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
     return r.json();
   }
@@ -45,7 +56,7 @@ window.FMJAccount = (() => {
       el.innerHTML = providers.length
         ? `<details class="acct"><summary class="btn small">Sign in</summary><div class="acctmenu">
              <p class="muted small">Sign in to keep your applications, hidden jobs and AI ratings on every device.</p>
-             ${providers.map((p) => `<a class="btn" href="auth/${p}/login">Continue with ${PROVIDER_LABEL[p] || esc(p)}</a>`).join('')}
+             ${providers.map((p) => `<a class="btn" href="${esc(url(`auth/${p}/login`))}">Continue with ${PROVIDER_LABEL[p] || esc(p)}</a>`).join('')}
            </div></details>`
         : '';
       return;
@@ -67,18 +78,18 @@ window.FMJAccount = (() => {
       return;
     }
     if (b.dataset.acct === 'logout') {
-      await fetch('auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      await api('auth/logout', { method: 'POST' }).catch(() => {});
       forgetLocal();
       location.reload();
     }
     if (b.dataset.acct === 'delete') {
       if (!confirm('Delete your account and everything saved in it? This browser keeps its own copy.')) return;
-      try { await api('api/account', { method: 'DELETE' }); localStorage.removeItem(SYNCED_USER_KEY); location.reload(); }
+      try { await api('api/account', { method: 'DELETE' }); localStorage.removeItem(SYNCED_USER_KEY); localStorage.removeItem(TOKEN_KEY); location.reload(); }
       catch (err) { host.toast(`Couldn't delete the account: ${err.message}`); }
     }
   });
   // On sign out, don't leave the account's tracker on a shared computer.
-  function forgetLocal() { localStorage.removeItem(SYNCED_USER_KEY); localStorage.removeItem('findmeajob.v1'); }
+  function forgetLocal() { localStorage.removeItem(SYNCED_USER_KEY); localStorage.removeItem('findmeajob.v1'); localStorage.removeItem(TOKEN_KEY); }
 
   /* ---------- ratings: the browser keeps { ratings: {job: r}, history: {job: [r...]} } ---------- */
   function localRatings() {
@@ -169,14 +180,24 @@ window.FMJAccount = (() => {
 
   async function init(h) {
     host = h;
+    // Back from signing in on the API's domain: #login=<code> or #signin=cancelled.
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const code = hash.get('login'), cancelled = hash.get('signin') === 'cancelled';
+    const flag = new URLSearchParams(location.search).get('signin');
+    if (code || cancelled || flag) history.replaceState(null, '', location.pathname);
+    if (cancelled || flag === 'cancelled') host.toast('Sign-in cancelled');
     try {
-      const r = await fetch('api/config', { credentials: 'same-origin' });
-      if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return;  // static host: no accounts
+      // A free Render server sleeps when idle and can take up to a minute to wake, so wait for it.
+      const r = await fetch(url('api/config'), { credentials: 'same-origin', signal: AbortSignal.timeout(90_000) });
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return;  // no API here
       providers = (await r.json()).providers || [];
     } catch { return; }
-    const flag = new URLSearchParams(location.search).get('signin');
-    if (flag) history.replaceState(null, '', location.pathname + location.hash);
-    if (flag === 'cancelled') host.toast('Sign-in cancelled');
+    if (code) {
+      try {
+        const res = await api('auth/exchange', { method: 'POST', body: { code } });
+        localStorage.setItem(TOKEN_KEY, res.token);
+      } catch (err) { host.toast(`Sign-in didn't finish: ${err.message}`); }
+    }
     try { user = (await api('api/me')).user; } catch { user = null; }
     renderButton();
     if (!user) return;
